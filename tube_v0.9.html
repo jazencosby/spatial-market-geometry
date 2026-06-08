@@ -1,0 +1,1684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The Bitcoin Tube — v0.8 (Luminous)</title>
+<style>
+  :root{
+    --gold:#f5c542; --blue:#4ea8ff; --bg0:#05070d; --bg1:#0a0f1c;
+    --ink:#e7eefc; --muted:#8aa0c4;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg0);
+    font-family:"Segoe UI",system-ui,sans-serif;color:var(--ink);}
+  #app{position:fixed;inset:0;}
+  canvas{display:block;}
+
+  .panel{
+    position:absolute;background:rgba(10,15,28,0.72);
+    border:1px solid rgba(120,150,200,0.18);border-radius:12px;
+    backdrop-filter:blur(8px);padding:14px 16px;
+    box-shadow:0 8px 40px rgba(0,0,0,0.45);
+  }
+  #title{top:18px;left:18px;max-width:340px;}
+  #title h1{margin:0;font-size:18px;letter-spacing:0.5px;font-weight:600;}
+  #title .sub{color:var(--muted);font-size:12px;margin-top:4px;line-height:1.5;}
+  #title .status{margin-top:8px;font-size:11px;color:var(--muted);}
+  #title .dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+    background:#999;margin-right:6px;vertical-align:middle;}
+
+  #legend{bottom:18px;left:18px;font-size:12px;line-height:1.9;}
+  #legend .row{display:flex;align-items:center;gap:8px;}
+  #legend .swatch{width:14px;height:14px;border-radius:3px;flex:none;}
+  #legend h3{margin:0 0 8px;font-size:12px;color:var(--muted);
+    text-transform:uppercase;letter-spacing:1px;font-weight:600;}
+
+  #controls{bottom:18px;left:50%;transform:translateX(-50%);
+    display:flex;align-items:center;gap:14px;min-width:520px;}
+  #controls button{
+    background:rgba(78,168,255,0.14);border:1px solid rgba(78,168,255,0.4);
+    color:var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer;
+    font-size:13px;font-weight:600;transition:.15s;}
+  #controls button:hover{background:rgba(78,168,255,0.28);}
+  #scrub{flex:1;accent-color:var(--blue);cursor:pointer;}
+  #controls .clock{font-variant-numeric:tabular-nums;font-size:12px;
+    color:var(--muted);min-width:96px;text-align:right;}
+  #controls .speed{font-size:11px;color:var(--muted);cursor:pointer;
+    border:1px solid rgba(120,150,200,0.2);border-radius:6px;padding:4px 8px;}
+
+  /* camera-mode toolbar (top-right) */
+  #cambar{top:18px;right:18px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;}
+  #cambar h3{margin:0 0 4px;font-size:11px;color:var(--muted);
+    text-transform:uppercase;letter-spacing:1px;font-weight:600;}
+  #cambar button{background:rgba(78,168,255,0.10);border:1px solid rgba(78,168,255,0.28);
+    color:var(--ink);border-radius:7px;padding:6px 12px;cursor:pointer;font-size:12px;
+    text-align:left;transition:.15s;}
+  #cambar button:hover{background:rgba(78,168,255,0.24);}
+  #cambar button.on{background:rgba(78,168,255,0.42);border-color:rgba(120,190,255,0.9);
+    box-shadow:0 0 12px rgba(78,168,255,0.35);}
+  #cambar .key{color:var(--muted);font-size:10px;margin-left:6px;}
+
+  /* "what we can infer" — educational legend (static by default, dynamic on select) */
+  #infer{top:18px;right:188px;max-width:268px;font-size:11px;line-height:1.6;}
+  #infer h3{margin:0 0 6px;font-size:11px;color:var(--gold);
+    text-transform:uppercase;letter-spacing:1px;font-weight:600;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  #infer h3 .clr{font-size:10px;letter-spacing:0;text-transform:none;font-weight:500;
+    color:var(--muted);cursor:pointer;border:1px solid rgba(120,150,200,0.22);
+    border-radius:6px;padding:1px 7px;display:none;}
+  #infer h3 .clr:hover{color:var(--ink);border-color:rgba(120,150,200,0.5);}
+  #infer.sel h3 .clr{display:inline-block;}
+  #infer .r{color:var(--muted);}
+  #infer .r b{color:var(--ink);font-weight:600;}
+  /* dynamic (per-point) observation rows */
+  #infer .obs{color:var(--muted);margin:3px 0;padding-left:10px;position:relative;}
+  #infer .obs::before{content:'';position:absolute;left:0;top:6px;width:4px;height:4px;
+    border-radius:50%;background:var(--c, #4ea8ff);box-shadow:0 0 6px var(--c, #4ea8ff);}
+  #infer .obs b{color:var(--ink);font-weight:600;}
+  #infer .dhead{color:var(--gold);font-weight:600;margin-bottom:5px;font-size:11px;
+    font-variant-numeric:tabular-nums;}
+  #infer .dhead .reg{margin-left:6px;font-weight:600;}
+  /* v0.9.4 — the lens breathes: crossfade on state change + live pulse */
+  #inferBody{transition:opacity .24s ease;}
+  #infer .dhead .livedot{display:inline-block;width:6px;height:6px;border-radius:50%;
+    background:#7CFC9A;box-shadow:0 0 8px #7CFC9A;margin-right:6px;vertical-align:middle;
+    animation:lpulse 1.7s ease-in-out infinite;}
+  @keyframes lpulse{0%,100%{opacity:.35;}50%{opacity:1;}}
+  #infer .note{margin-top:8px;color:#6f7e96;font-style:italic;font-size:10px;
+    padding-top:7px;border-top:1px solid rgba(120,150,200,0.14);}
+
+  /* in-world "we are here" label for the selected point */
+  #selLabel{position:absolute;z-index:9;pointer-events:none;display:none;
+    transform:translate(-50%,calc(-100% - 12px));white-space:nowrap;
+    font-size:11px;font-weight:600;color:#eaf6ff;
+    background:rgba(8,12,22,0.82);border:1px solid rgba(150,210,255,0.5);
+    border-radius:7px;padding:3px 9px;box-shadow:0 0 14px rgba(78,168,255,0.4);}
+  #selLabel .sub{display:block;font-weight:500;font-size:9.5px;color:var(--muted);
+    text-align:center;}
+
+  /* phase-map cross-section (bottom-right) */
+  #phasewrap{right:18px;bottom:18px;padding:10px;display:none;}
+  #phasewrap.on{display:block;}
+  #phasewrap h3{margin:0 0 6px;font-size:11px;color:var(--blue);
+    text-transform:uppercase;letter-spacing:1px;font-weight:600;text-align:center;}
+  #phasemap{display:block;border-radius:8px;background:rgba(4,7,14,0.6);}
+  #phasewrap .cap{margin-top:6px;font-size:10px;color:var(--muted);text-align:center;max-width:240px;}
+  /* cross-section vantage controls (direction / depth / anchor) */
+  #csctl{margin-top:8px;display:flex;flex-direction:column;gap:6px;max-width:240px;}
+  #csctl .row{display:flex;align-items:center;gap:6px;}
+  #csctl button{flex:1;background:rgba(78,168,255,0.10);border:1px solid rgba(78,168,255,0.28);
+    color:var(--ink);border-radius:7px;padding:5px 8px;cursor:pointer;font-size:11px;
+    transition:.15s;white-space:nowrap;}
+  #csctl button:hover{background:rgba(78,168,255,0.24);}
+  #csctl #csAnchor.on{background:rgba(245,197,66,0.26);border-color:rgba(245,197,66,0.7);
+    color:#ffe9a8;box-shadow:0 0 10px rgba(245,197,66,0.3);}
+  #csctl .depth{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--muted);}
+  #csctl .depth input{flex:1;accent-color:var(--blue);cursor:pointer;}
+  #csctl .depth .val{font-variant-numeric:tabular-nums;min-width:54px;text-align:right;color:var(--ink);}
+
+  #tooltip{pointer-events:none;position:absolute;display:none;z-index:10;
+    background:rgba(8,12,22,0.92);border:1px solid rgba(120,150,200,0.3);
+    border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.7;
+    transform:translate(14px,14px);min-width:180px;}
+  #tooltip .d{color:var(--gold);font-weight:600;margin-bottom:4px;}
+  #tooltip .k{color:var(--muted);}
+  #tooltip .v{float:right;font-variant-numeric:tabular-nums;}
+  #tooltip .regime{margin-top:6px;padding-top:6px;
+    border-top:1px solid rgba(120,150,200,0.18);}
+
+  #loader{position:fixed;inset:0;display:flex;align-items:center;
+    justify-content:center;background:var(--bg0);z-index:50;
+    flex-direction:column;gap:14px;color:var(--muted);font-size:14px;}
+  .spin{width:34px;height:34px;border:3px solid rgba(120,150,200,0.2);
+    border-top-color:var(--blue);border-radius:50%;animation:s 0.9s linear infinite;}
+  @keyframes s{to{transform:rotate(360deg);}}
+
+  /* chrome-less desktop / cinema mode: only the living structure remains */
+  body.cinema .panel, body.cinema #tooltip{
+    opacity:0; pointer-events:none; transition:opacity .6s ease;}
+  .panel, #tooltip{ transition:opacity .6s ease; }
+  #cinemaHint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);
+    font-size:11px;color:var(--muted);opacity:0;transition:opacity .6s ease;
+    pointer-events:none;letter-spacing:.4px;}
+  body.cinema #cinemaHint{opacity:.5;}
+  #bloomReadout{position:absolute;top:18px;right:18px;font-size:12px;
+    color:var(--ink);background:rgba(10,15,28,0.72);border:1px solid rgba(120,150,200,0.18);
+    border-radius:8px;padding:6px 10px;opacity:0;transition:opacity .4s ease;
+    pointer-events:none;font-variant-numeric:tabular-nums;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="loader"><div class="spin"></div><div id="loadmsg">Fetching historical BTC data…</div></div>
+
+<div id="title" class="panel">
+  <h1>The Bitcoin Tube</h1>
+  <div class="sub">v0.9.6 — Multi-scale. Choose a <b>base</b> (1D/4H/1H) and an <b>HTF</b> channel (50/100/200) — the higher timeframe is the wider, slower container; the base oscillates finer within the same Emergence Plane. Named <b>regimes</b> color the orbit; five <b>camera modes</b> (1–5). <b>Click any point</b> to read it; the <b>phase-map</b> (P) looks back/forward at an adjustable <b>depth</b> with <b>⚓ anchor</b>. Forward past NOW is the <b>void</b> — the future is unrendered. The instrument reconstructs the shape; the human makes the inference. Not a chart. Not a prediction.</div>
+  <div class="status"><span class="dot" id="srcdot"></span><span id="srctxt">connecting…</span></div>
+</div>
+
+<div id="legend" class="panel">
+  <h3>Reading the geometry</h3>
+  <div class="row"><span class="swatch" style="background:#f5c542"></span>Attractor spine — moving mean (SMA-20)</div>
+  <div class="row"><span class="swatch" style="background:#4ea8ff;opacity:.6"></span>Volatility envelope — Bollinger width (±2σ)</div>
+  <div class="row"><span class="swatch" style="background:#9b7fe0;opacity:.6"></span><span id="htfLegend">Higher-timeframe envelope — SMA-50 ±2σ (nested)</span></div>
+  <div class="row"><span class="swatch" style="background:linear-gradient(90deg,#2a7fff,#ff6b1a)"></span>Field tension — amber glow = rapid constriction (Venturi)</div>
+  <div class="row"><span class="swatch" style="background:linear-gradient(90deg,#2f6cff,#3fd66b,#f5d23a,#ff7a1a,#ff3b3b)"></span>Regime — Relaxed · Building · Loaded · Critical (violet=Releasing)</div>
+  <div class="row"><span class="swatch" style="background:radial-gradient(circle,#fff,transparent)"></span>Lead orb — NOW · color=regime · size=mass · glow=energy</div>
+  <div class="row"><span class="swatch" style="background:radial-gradient(circle,#fff,transparent)"></span>Corona — its colored field; bigger = more uncertainty</div>
+  <div class="row"><span class="swatch" style="background:linear-gradient(90deg,#2f6cff,#3fd66b,#ff3b3b)"></span>Tail orbs — vivid=decisive · muted=indecisive</div>
+  <div class="row" style="color:var(--muted);margin-top:6px;">Left-drag=pan · right-drag=rotate · scroll=zoom · hover any orb</div>
+</div>
+
+<div id="controls" class="panel">
+  <button id="play">⏸ Pause</button>
+  <button id="live">◉ LIVE</button>
+  <button id="baseTf" title="Base candle interval">Base · 1D</button>
+  <button id="htfP" title="Higher-timeframe channel period (base candles)">HTF · 50</button>
+  <button id="htf">HTF ▣</button>
+  <button id="cinema" title="Chrome-less desktop mode (C)">⛶</button>
+  <input id="scrub" type="range" min="0" max="100" value="100" step="0.1" />
+  <span class="clock" id="clock">—</span>
+  <span class="speed" id="speed">1×</span>
+</div>
+
+<div id="cambar" class="panel">
+  <h3>Camera modes</h3>
+  <button data-view="iso"   class="on">Isometric<span class="key">1</span></button>
+  <button data-view="side">Side · time/depth<span class="key">2</span></button>
+  <button data-view="front">Front · into NOW<span class="key">3</span></button>
+  <button data-view="chase">Chase · the particle<span class="key">4</span></button>
+  <button data-view="top">Top · phase map<span class="key">5</span></button>
+  <button id="phaseToggle">Phase-map panel: off<span class="key">P</span></button>
+</div>
+
+<div id="infer" class="panel">
+  <h3><span id="inferTitle">What we can infer</span><span class="clr" id="inferClear">× clear</span></h3>
+  <div id="inferBody"></div>
+  <div class="note">The instrument reconstructs the shape. The human makes the inference. No alerts, no forecasts.</div>
+</div>
+
+<div id="phasewrap" class="panel">
+  <h3>Cross-section · looking into the tube</h3>
+  <canvas id="phasemap" width="240" height="240"></canvas>
+  <div class="cap" id="csCap">Angle = phase · radius = distance from mean · fade = depth</div>
+  <div id="csctl">
+    <div class="row">
+      <button id="csDir">◀ Looking back</button>
+      <button id="csAnchor">⚓ Anchor</button>
+    </div>
+    <div class="depth">
+      <span>Depth</span>
+      <input id="csDepth" type="range" min="10" max="365" step="5" value="120">
+      <span class="val" id="csDepthVal">120 days</span>
+    </div>
+  </div>
+</div>
+
+<div id="selLabel"></div>
+
+<div id="cinemaHint">desktop mode · C restore controls · F fullscreen · Shift+↑/↓ luminosity · B bloom · 1–5 views · P phase-map</div>
+<div id="bloomReadout">luminosity 1.0×</div>
+
+<div id="tooltip"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ============================================================
+   LAYER 1 — DATA
+   Real historical BTC daily closes via CoinGecko.
+   Falls back to clearly-labeled simulated data if offline.
+   ============================================================ */
+const DAYS = 365;   // CoinGecko daily-fallback span
+// ---- timeframe selector (v0.9.6) ----
+// Base = the candle interval (finer/faster oscillation). HTF = the wider/slower
+// macro container (a longer SMA channel over the SAME base candles). Both nest in
+// the one shared Emergence Plane (NOW fixed at z=0).
+const BASES = {
+  '1d': { interval:'1d', limit:365, label:'1D', stepMs:86400000 },
+  '4h': { interval:'4h', limit:540, label:'4H', stepMs:4*3600000 },
+  '1h': { interval:'1h', limit:720, label:'1H', stepMs:3600000 },
+};
+let baseTf = '1d';                 // current base timeframe key
+const HTF_OPTIONS = [50,100,200];  // higher-timeframe channel period (in base candles)
+// reusable Binance klines fetch for the chosen base (LAST row = still-forming candle)
+async function fetchKlines(){
+  const b = BASES[baseTf];
+  const u = `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${b.interval}&limit=${b.limit}`;
+  const r = await fetch(u);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const k = await r.json();
+  const rows = k.map(c => ({ t:c[0], open:+c[1], high:+c[2], low:+c[3],
+    close:+c[4], vol:+c[5] }));
+  if(rows.length < 40) throw new Error('too few points');
+  return rows;
+}
+async function loadData(){
+  const tf = BASES[baseTf].label;
+  // Primary: Binance klines at the chosen base (real OHLCV -> wick/corona + live).
+  try{
+    const rows = await fetchKlines();
+    return { rows, simulated:false, source:`Binance ${tf}` };
+  }catch(e1){
+    console.warn('Binance failed:', e1.message);
+    // Fallback: CoinGecko daily closes (only meaningful for the 1D base; no wicks).
+    if(baseTf==='1d'){
+      try{
+        const u = `https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=${DAYS}&interval=daily`;
+        const r = await fetch(u);
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        const j = await r.json();
+        const vols = j.total_volumes || [];
+        const rows = j.prices.map((p,i)=>({ t:p[0], open:p[1], high:p[1],
+          low:p[1], close:p[1], vol: vols[i]?vols[i][1]:0 }));
+        if(rows.length < 40) throw new Error('too few points');
+        return { rows, simulated:false, source:'CoinGecko 1D (no wicks)' };
+      }catch(e2){ console.warn('CoinGecko failed, simulating:', e2.message); }
+    }
+    return { rows: simulate(), simulated:true, source:`SIMULATED ${tf}` };
+  }
+}
+function simulate(){
+  // Geometric random walk with volatility regimes + synthetic wicks, scaled to the
+  // chosen base so intraday candles show finer (smaller) per-step moves.
+  const b = BASES[baseTf], count = b.limit, step = b.stepMs;
+  const f = step/86400000;                       // fraction of a day per candle
+  const rows=[]; let price=42000; const now=Date.now();
+  let vol=0.02*Math.sqrt(f);                      // per-candle vol scales with sqrt(time)
+  for(let i=count;i>=0;i--){
+    if(Math.random()<0.04) vol = (0.01 + Math.random()*0.05)*Math.sqrt(f); // regime shift
+    const open = price;
+    price *= (1 + 0.0006*f + (Math.random()*2-1)*vol);
+    price = Math.max(8000, price);
+    const close = price;
+    const span = Math.abs(close-open) + open*vol*(0.3+Math.random());
+    const high = Math.max(open,close) + span*Math.random();
+    const low  = Math.min(open,close) - span*Math.random();
+    const volume = close * (8000 + Math.random()*20000) * (1 + vol*15);
+    rows.push({ t: now - i*step, open, high, low, close, vol: volume });
+  }
+  return rows;
+}
+
+/* ============================================================
+   LAYER 2 — TRANSLATION
+   close -> SMA / std / Bollinger bands / %B / bandwidth.
+   ============================================================ */
+const PERIOD = 20, K = 2;
+let HTF_PERIOD = 50;                   // higher-timeframe attractor/channel (in base candles)
+// rolling SMA + std over `p` closes ending at index i (null if insufficient)
+function band(rows, i, p){
+  if(i < p-1) return null;
+  let sum=0; for(let j=i-p+1;j<=i;j++) sum += rows[j].close;
+  const sma = sum/p;
+  let v=0; for(let j=i-p+1;j<=i;j++){ const d=rows[j].close-sma; v+=d*d; }
+  const std = Math.sqrt(v/p);
+  return { sma, std, upper: sma+K*std, lower: sma-K*std, width: 2*K*std };
+}
+function translate(rows){
+  const out=[];
+  for(let i=0;i<rows.length;i++){
+    if(i < PERIOD-1) continue;
+    const b = band(rows, i, PERIOD);
+    const { sma, std, upper, lower, width } = b;
+    const close = rows[i].close;
+    const pctB = width>0 ? (close-lower)/width : 0.5;     // 0..1 position in band
+    const dev = close - sma;                              // signed deviation from attractor
+    const o=rows[i].open, h=rows[i].high, l=rows[i].low;
+    const range = Math.max(1e-9, h - l), body = Math.abs(close - o);
+    const coherence = Math.max(0, Math.min(1, body/range));  // decisive vs wicky
+    const uncertainty = 1 - coherence;                       // corona / field expression
+    // higher-timeframe envelope (nested structure)
+    const H = band(rows, i, HTF_PERIOD);
+    out.push({ t: rows[i].t, close, sma, std, upper, lower, width, pctB, dev,
+      vol: rows[i].vol, open:o, high:h, low:l, range, coherence, uncertainty,
+      htf: H ? { sma:H.sma, upper:H.upper, lower:H.lower, width:H.width } : null });
+  }
+  // momentum -> rotational phase (honest translation, accumulated, not predicted)
+  const PHASE_GAIN = 14, PHASE_CLAMP = 0.55;   // rad per day, clamped
+  let phase = 0;
+  for(let i=0;i<out.length;i++){
+    const prev = i>0 ? out[i-1].close : out[i].close;
+    const ret = prev>0 ? (out[i].close - prev)/prev : 0;  // daily return = momentum
+    let dPhase = ret * PHASE_GAIN;
+    dPhase = Math.max(-PHASE_CLAMP, Math.min(PHASE_CLAMP, dPhase));
+    phase += dPhase;
+    out[i].ret = ret;
+    out[i].phase = phase;
+    // energy = |acceleration| = change in momentum (loading/release)
+    const prevRet = i>0 ? out[i-1].ret : ret;
+    out[i].accel = ret - prevRet;
+    out[i].energy = Math.abs(out[i].accel);
+  }
+  return out;
+}
+
+/* ============================================================
+   LAYER 3 + 4 — GEOMETRY + RENDERING
+   ============================================================ */
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x000000, 150, 360);        // distance fades to the void
+scene.background = new THREE.Color(0x000000);          // jet-black void (luminosity reads against true black)
+scene.add(makeStarfield());
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.localClippingEnabled = true;          // hides un-emerged future
+renderer.toneMapping = THREE.ACESFilmicToneMapping;   // filmic response for bloom
+renderer.toneMappingExposure = 1.0;
+app.appendChild(renderer.domElement);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 2000);
+camera.position.set(46, 30, 70);
+
+// ---- subtle bioluminescent bloom: a gentle sheen, NOT a white-out.
+// High threshold so only the brightest cores glow; internal lines stay legible.
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight),
+  0.32,   // strength (live-adjustable: Shift+↑/↓)
+  0.55,   // radius
+  0.62);  // threshold — only bright cores bloom, interior stays readable
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+let bloomOn = true;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.enablePan = true;
+controls.screenSpacePanning = true;   // pan moves view in screen plane
+controls.panSpeed = 0.9;
+controls.mouseButtons = {              // left drag pans the channel, right rotates
+  LEFT: THREE.MOUSE.PAN,
+  MIDDLE: THREE.MOUSE.DOLLY,
+  RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+
+// ---- CAMERA MODE PRESETS (perceptual vantage points from the ontology) ----
+// Isometric (default) · Side (time/depth) · Front (into NOW) · Chase (behind the
+// particle) · Top (phase map, looking down the barrel). Each is a smooth tween;
+// 'chase' keeps following the live particle until another mode is chosen.
+const viewMeta = { midZ:0, lenZ:0 };
+let camMode = 'iso';
+let camTween = null;                 // {fromP,toP,fromT,toT,t,dur} during a move
+const _camP = new THREE.Vector3(), _camT = new THREE.Vector3();
+function targetForView(name){
+  const mid = viewMeta.midZ, len = Math.max(40, viewMeta.lenZ);
+  switch(name){
+    case 'side':  return { p:new THREE.Vector3(len*0.9+40, 6, mid),     t:new THREE.Vector3(0,0,mid) };
+    case 'front': return { p:new THREE.Vector3(0.1, 6, 78),             t:new THREE.Vector3(0,0,mid*0.7) };
+    case 'top':   return { p:new THREE.Vector3(0.1, 4, 120),            t:new THREE.Vector3(0,0,0) };
+    case 'chase': return null;       // handled live in animate
+    case 'iso':
+    default:      return { p:new THREE.Vector3(58, 34, mid+96),         t:new THREE.Vector3(0,0,mid) };
+  }
+}
+function setView(name){
+  camMode = name;
+  document.querySelectorAll('#cambar button').forEach(b=>
+    b.classList.toggle('on', b.dataset.view===name));
+  const tgt = targetForView(name);
+  if(!tgt){ controls.enabled = false; return; }   // chase: live-follow, no orbit
+  controls.enabled = false;   // locked during tween; re-enabled on completion
+  camTween = { fromP:camera.position.clone(), toP:tgt.p,
+               fromT:controls.target.clone(),  toT:tgt.t, t:0, dur:1.1 };
+}
+
+scene.add(new THREE.AmbientLight(0x6677aa, 0.6));    // enough fill to read tube/HTF surfaces
+const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+dir.position.set(40, 60, 40); scene.add(dir);
+const rim = new THREE.DirectionalLight(0x4ea8ff, 0.5);
+rim.position.set(-40, 10, -40); scene.add(rim);
+
+// World scale constants
+const DZ = 0.9;          // depth units per day
+const Y_SPAN = 46;       // vertical units that price range maps to
+const PLANE_Z = 0;       // emergence plane (NOW) is fixed here
+
+// Future-clipping plane: keep only world z <= 0 (history side of NOW)
+const clip = new THREE.Plane(new THREE.Vector3(0,0,-1), 0);
+
+let data, N, lastIdx, group, particle, halo, corona, spoke, scaleY, minP, maxP, nowRing, htfGroup, membraneDisc;
+let trailPosArr, trailLen=0;
+
+function buildScene(translated){
+  data = translated;
+  N = data.length;
+  lastIdx = N - 1;
+
+  // price normalization (include HTF envelope so the nested structure fits)
+  minP = Infinity; maxP = -Infinity;
+  for(const d of data){
+    minP=Math.min(minP,d.lower); maxP=Math.max(maxP,d.upper);
+    if(d.htf){ minP=Math.min(minP,d.htf.lower); maxP=Math.max(maxP,d.htf.upper); }
+  }
+  const pad=(maxP-minP)*0.05; minP-=pad; maxP+=pad;
+  scaleY = Y_SPAN/(maxP-minP);
+  const Y = p => (p - (minP+maxP)/2) * scaleY;     // centered vertical map
+  const Zlocal = i => (i - lastIdx) * DZ;          // last point at local z=0
+
+  // dispose previous structure (live rebuilds) so nothing duplicates/leaks
+  if(group){ scene.remove(group); disposeGroup(group); }
+  group = new THREE.Group();
+  scene.add(group);
+  lumMats = [];   // structural materials re-registered fresh each rebuild
+
+  // ---- spine points (gold attractor = SMA path) ----
+  const spinePts = data.map((d,i)=> new THREE.Vector3(0, Y(d.sma), Zlocal(i)));
+  const radii   = data.map(d => Math.max(0.25, (d.width*scaleY)/2)); // envelope radius = half band width
+  const frames  = computeFrames(spinePts);   // stable normal/binormal per point
+
+  // wake position in cylindrical coords: radial = |deviation|, angle = momentum phase
+  const wakePos = (i)=>{
+    const r = Math.abs(data[i].dev) * scaleY;        // distance from attractor
+    const th = data[i].phase;                        // rotational phase (momentum)
+    const c = spinePts[i], f = frames[i];
+    return new THREE.Vector3(
+      c.x + (Math.cos(th)*f.n.x + Math.sin(th)*f.b.x)*r,
+      c.y + (Math.cos(th)*f.n.y + Math.sin(th)*f.b.y)*r,
+      c.z + (Math.cos(th)*f.n.z + Math.sin(th)*f.b.z)*r);
+  };
+
+  // ---- volatility envelope (blue tube, variable radius) ----
+  const tube = buildVariableTube(spinePts, radii, 28);
+  const tubeMat = new THREE.MeshPhongMaterial({
+    color:0x2f7fd6, emissive:0x14406e, shininess:30,
+    transparent:true, opacity:0.14, side:THREE.DoubleSide,
+    depthWrite:false, clippingPlanes:[clip] });
+  regLum(tubeMat, 'emissive');                 // the glass tube lights up with luminosity
+  group.add(new THREE.Mesh(tube, tubeMat));
+
+  const wire = buildVariableTube(spinePts, radii, 28);
+  const wireMat = new THREE.MeshBasicMaterial({
+    color:0x4ea8ff, wireframe:true, transparent:true, opacity:0.10,
+    clippingPlanes:[clip] });
+  regLum(wireMat, 'color');
+  group.add(new THREE.Mesh(wire, wireMat));
+
+  // ---- FIELD TENSION shell (v0.7) ----
+  // Descriptive only: glow encodes how fast the band is constricting/expanding
+  // (rate of change of radius) modulated by how hard the orb presses the wall.
+  // Hot amber = rapid compression (state space collapsing); cool cyan = release.
+  const RW = 3;                       // window (days) for rate-of-change
+  const RATE_SCALE = 0.16;            // ~16% width change over RW days = full glow
+  tensionArr = new Array(N).fill(0);
+  const tColors = new Array(N);       // THREE.Color per point for the shell
+  const hot = new THREE.Color(1.0,0.42,0.12), cool = new THREE.Color(0.25,0.7,1.0);
+  for(let i=0;i<N;i++){
+    const w  = Math.max(1e-9, data[i].width);
+    const wP = data[Math.max(0,i-RW)].width;
+    const constrict = (wP - w)/Math.max(1e-9,wP);          // + = narrowing
+    const rate = Math.max(-1, Math.min(1, constrict/RATE_SCALE));
+    const halfW = w/2;
+    const squeeze = Math.max(0, Math.min(1, Math.abs(data[i].dev)/Math.max(1e-9,halfW)));
+    const comp = Math.max(0, rate), expand = Math.max(0, -rate);
+    // tension: rapid compression, amplified when orb is pinned to the wall
+    const t = Math.max(0, Math.min(1, comp*(0.4 + 0.6*squeeze)));
+    tensionArr[i] = t;
+    const c = new THREE.Color()
+      .copy(hot).multiplyScalar(t)
+      .add(cool.clone().multiplyScalar(expand*0.28)); // subtle cool on release
+    tColors[i] = c;
+  }
+  // shell sits just outside the envelope so the glow reads as a membrane skin
+  const shellRadii = radii.map(r => r*1.04 + 0.18);
+  const shellGeo = buildVariableTube(spinePts, shellRadii, 28);
+  const ring = 29;                    // radial(28)+1 verts per point
+  const colArr = new Float32Array(N*ring*3);
+  for(let i=0;i<N;i++){ const c=tColors[i];
+    for(let s=0;s<ring;s++){ const o=(i*ring+s)*3;
+      colArr[o]=c.r; colArr[o+1]=c.g; colArr[o+2]=c.b; } }
+  shellGeo.setAttribute('color', new THREE.Float32BufferAttribute(colArr,3));
+  tensionShellMat = new THREE.MeshBasicMaterial({
+    vertexColors:true, transparent:true, opacity:0.9,
+    blending:THREE.AdditiveBlending, side:THREE.DoubleSide,
+    depthWrite:false, clippingPlanes:[clip] });
+  regLum(tensionShellMat, 'color');            // material.color multiplies the per-vertex tension
+  group.add(new THREE.Mesh(shellGeo, tensionShellMat));
+
+  // ---- attractor spine (thin gold tube) ----
+  const spineTube = buildVariableTube(spinePts, spinePts.map(()=>0.32), 10);
+  const spineMat = new THREE.MeshStandardMaterial({
+    color:0xf5c542, emissive:0xc8881a, emissiveIntensity:0.7,   // luminous but not blinding
+    roughness:0.4, metalness:0.3, clippingPlanes:[clip] });
+  regLum(spineMat, 'emissive');
+  group.add(new THREE.Mesh(spineTube, spineMat));
+
+  // ---- HIGHER-TIMEFRAME nested structure (SMA-50 ±2σ) ----
+  htfGroup = new THREE.Group(); group.add(htfGroup);
+  const firstH = data.findIndex(d => d.htf);
+  if(firstH >= 0){
+    const hPts=[], hRad=[];
+    for(let i=firstH;i<N;i++){
+      hPts.push(new THREE.Vector3(0, Y(data[i].htf.sma), Zlocal(i)));
+      hRad.push(Math.max(0.4, (data[i].htf.width*scaleY)/2));
+    }
+    // outer ghostly envelope (the larger structure the daily tube rests inside)
+    const htfTube = buildVariableTube(hPts, hRad, 26);
+    const htfTubeMat = new THREE.MeshPhongMaterial({
+      color:0x9b7fe0, emissive:0x241a3a, shininess:20,
+      transparent:true, opacity:0.07, side:THREE.DoubleSide,
+      depthWrite:false, clippingPlanes:[clip] });
+    regLum(htfTubeMat, 'emissive');
+    htfGroup.add(new THREE.Mesh(htfTube, htfTubeMat));
+    const htfWireMat = new THREE.MeshBasicMaterial({ color:0xb39ddb, wireframe:true,
+      transparent:true, opacity:0.06, clippingPlanes:[clip] });
+    regLum(htfWireMat, 'color');
+    htfGroup.add(new THREE.Mesh(buildVariableTube(hPts, hRad, 26), htfWireMat));
+    // dim higher-timeframe attractor spine
+    const htfSpineMat = new THREE.MeshStandardMaterial({ color:0xc9a227, emissive:0x3a2c00,
+      emissiveIntensity:0.4, roughness:0.5, transparent:true, opacity:0.7,
+      clippingPlanes:[clip] });
+    regLum(htfSpineMat, 'emissive');
+    htfGroup.add(new THREE.Mesh(
+      buildVariableTube(hPts, hPts.map(()=>0.22), 8), htfSpineMat));
+  }
+
+  // ---- normalize mass (volume) and energy (|acceleration|) ----
+  let vMin=Infinity, vMax=-Infinity, eMax=1e-9;
+  for(const d of data){ const lv=Math.log(d.vol+1);
+    vMin=Math.min(vMin,lv); vMax=Math.max(vMax,lv); eMax=Math.max(eMax,d.energy); }
+  const massR  = d => { const lv=Math.log(d.vol+1);
+    const t=(lv-vMin)/Math.max(1e-9,(vMax-vMin)); return 0.18 + t*0.62; }; // small radius
+  const bright = d => 0.6 + 0.4*Math.min(1, d.energy/(eMax*0.6));          // 0.6..1.0
+  // normalized energy magnitude (0..1) drives the named-regime hue ramp
+  for(const d of data) d.energyNorm = Math.min(1, d.energy/(eMax*0.6));
+  // color = REGIME/STATE (energy magnitude + direction); saturation muted by wick-noise
+  const stateColor = (d, out)=>{
+    const c = regimeColor(d, out||new THREE.Color());
+    const hsl = {}; c.getHSL(hsl);
+    c.setHSL(hsl.h, hsl.s*(0.55 + 0.45*d.coherence), hsl.l*bright(d));
+    return c;
+  };
+  scaleMassR = massR; scaleBright = bright; scaleStateColor = stateColor;
+
+  // ---- historical wake: line (continuity) + instanced spheres (mass/energy) ----
+  const pricePts=[], colors=[];
+  for(let i=0;i<N;i++){
+    const p = wakePos(i);
+    pricePts.push(p.x, p.y, p.z);
+    const c = stateColor(data[i]);
+    colors.push(c.r,c.g,c.b);
+  }
+  trailPosArr = new Float32Array(pricePts);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPosArr,3));
+  trailGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
+  const trailMat = new THREE.LineBasicMaterial({ vertexColors:true,
+    transparent:true, opacity:0.55, clippingPlanes:[clip] });
+  regLum(trailMat, 'color');                   // white base * per-vertex state colour
+  group.add(new THREE.Line(trailGeo, trailMat));
+
+  const wakeMat = new THREE.MeshBasicMaterial({ transparent:true, opacity:0.7,
+    clippingPlanes:[clip], toneMapped:false });
+  regLum(wakeMat, 'color');                    // node brightness still data-driven; this is the master scale
+  wakeMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1,12,10), wakeMat, N);
+  const dummy = new THREE.Object3D(), col = new THREE.Color();
+  for(let i=0;i<N;i++){
+    const p = wakePos(i);
+    dummy.position.set(p.x,p.y,p.z);
+    dummy.scale.setScalar(massR(data[i]));
+    dummy.updateMatrix();
+    wakeMesh.setMatrixAt(i, dummy.matrix);
+    stateColor(data[i], col);
+    wakeMesh.setColorAt(i, col);
+  }
+  wakeMesh.instanceMatrix.needsUpdate = true;
+  if(wakeMesh.instanceColor) wakeMesh.instanceColor.needsUpdate = true;
+  group.add(wakeMesh);
+
+  // light the glass: apply the master luminosity to all structural materials
+  applyLuminosity();
+
+  // ---- persistent objects (created once; survive live rebuilds) ----
+  if(!particle){
+    // price particle (NOW) — colored by regime, clearly the lead orb
+    particle = new THREE.Mesh(
+      new THREE.SphereGeometry(1.0, 28, 28),
+      new THREE.MeshStandardMaterial({ color:0xffffff, emissive:0xffffff,
+        emissiveIntensity:0.9, roughness:0.25, depthTest:false }));
+    particle.renderOrder = 999;
+    scene.add(particle);
+    halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map:makeHalo(), color:0xffffff, transparent:true, opacity:0.55,
+      blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false }));
+    halo.scale.set(10,10,1); halo.renderOrder = 998;
+    scene.add(halo);
+
+    // corona: uncertainty / field expression (wick-dominated -> big diffuse cloud)
+    corona = new THREE.Sprite(new THREE.SpriteMaterial({
+      map:makeHalo(), color:0x9fd0ff, transparent:true, opacity:0.0,
+      blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false }));
+    corona.scale.set(6,6,1); corona.renderOrder = 996;
+    scene.add(corona);
+
+    // radial spoke: spine center -> particle (distance-from-attractor legible)
+    const spokeGeo = new THREE.BufferGeometry();
+    spokeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6),3));
+    spoke = new THREE.Line(spokeGeo, new THREE.LineBasicMaterial({
+      color:0xffffff, transparent:true, opacity:0.35, depthTest:false }));
+    spoke.renderOrder = 997;
+    scene.add(spoke);
+
+    // emergence plane (NOW), fixed at world z=0
+    buildEmergencePlane();
+  }
+
+  // preserve HTF visibility across live rebuilds
+  if(htfGroup && _htfVisible!==null) htfGroup.visible = _htfVisible;
+
+  // framing metadata kept current for camera-mode presets
+  viewMeta.midZ = -DZ*N*0.42;
+  viewMeta.lenZ = DZ*N;
+
+  // initial framing once (don't yank the camera on live updates)
+  if(!_framed){
+    controls.target.set(0, 0, viewMeta.midZ);
+    controls.minDistance = 14; controls.maxDistance = 360;
+    camera.position.set(58, 34, viewMeta.midZ + 96);
+    _framed = true;
+  }
+
+  // store helpers for playback
+  scene.userData = { Y, Zlocal, spinePts, frames, wakePos };
+
+  // keep a live selection's readout fresh as data/indices shift on rebuild
+  if(selectedT!=null) renderInfer();
+}
+let _framed = false, _htfVisible = null;
+function disposeGroup(g){
+  g.traverse(o=>{ if(o.geometry) o.geometry.dispose();
+    if(o.material){ const m=o.material;
+      (Array.isArray(m)?m:[m]).forEach(x=>{ if(x.map) x.map.dispose(); x.dispose(); }); } });
+}
+
+let wakeMesh, scaleMassR, scaleBright, scaleStateColor;
+let tensionArr=null, tensionShellMat=null, nowTension=0;
+let nowRegime='—';                 // descriptive label of NOW's regime (readout only)
+const _regD = { energyNorm:0, accel:0 };   // scratch for interpolated regime color
+
+// ---- MASTER LUMINOSITY (passive "light through glass" of the STRUCTURE only) ----
+// Scales the emissive/colour brightness of the tube, paths, nodes, spine, HTF,
+// tension shell and NOW membrane — like running light through a glass tube in a
+// void. It deliberately does NOT touch the price-particle's data-driven brightness
+// and NEVER changes translucency (opacity). Dial with Shift+Up / Shift+Down.
+let luminosity = 1.0;
+let lumMats = [];                                   // rebuilt every buildScene
+function regLum(mat, kind){                          // kind: 'emissive' | 'color'
+  const base = (kind==='emissive' ? mat.emissive : mat.color).clone();
+  lumMats.push({ mat, kind, base });
+  return mat;
+}
+function applyLuminosity(){
+  const L = luminosity;
+  for(const e of lumMats){
+    if(e.kind==='emissive') e.mat.emissive.copy(e.base).multiplyScalar(L);
+    else                    e.mat.color.copy(e.base).multiplyScalar(L);
+  }
+}
+
+/* ----- stable parallel-ish frames along the spine ----- */
+function computeFrames(points){
+  const up = new THREE.Vector3(0,1,0);
+  const n = points.length, out=[];
+  const t=new THREE.Vector3(), nrm=new THREE.Vector3(), bin=new THREE.Vector3();
+  for(let i=0;i<n;i++){
+    const a=points[Math.max(0,i-1)], b=points[Math.min(n-1,i+1)];
+    t.subVectors(b,a).normalize();
+    bin.crossVectors(t, up); if(bin.lengthSq()<1e-6) bin.set(1,0,0);
+    bin.normalize();
+    nrm.crossVectors(bin, t).normalize();
+    out.push({ n:nrm.clone(), b:bin.clone() });
+  }
+  return out;
+}
+
+function buildEmergencePlane(){
+  const R = Y_SPAN*0.7;
+  // soft radial membrane (gradient disc) instead of a hard rectangle+grid
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(R, 96),
+    new THREE.MeshBasicMaterial({ map:makeMembrane(), transparent:true,
+      opacity:0.5, side:THREE.DoubleSide, depthWrite:false,
+      blending:THREE.AdditiveBlending }));
+  disc.position.set(0,0,PLANE_Z); scene.add(disc); membraneDisc = disc;
+
+  // faint concentric rings for depth reference (graceful, not a grid)
+  for(let k=1;k<=3;k++){
+    const rr = R*(k/3);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(rr*0.995, rr, 96),
+      new THREE.MeshBasicMaterial({ color:0x4ea8ff, transparent:true,
+        opacity:0.12, side:THREE.DoubleSide, depthWrite:false }));
+    ring.position.set(0,0,PLANE_Z); scene.add(ring);
+  }
+
+  // pulsing NOW ring (the membrane's edge)
+  nowRing = new THREE.Mesh(
+    new THREE.RingGeometry(R*0.985, R, 128),
+    new THREE.MeshBasicMaterial({ color:0x8fd0ff, transparent:true, opacity:0.6,
+      side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false }));
+  nowRing.position.set(0,0,PLANE_Z); scene.add(nowRing);
+
+  const label = makeLabel('NOW');
+  label.position.set(0, R*0.92, 0.2); label.scale.set(10,5,1);
+  scene.add(label);
+}
+function makeMembrane(){
+  const cv=document.createElement('canvas'); cv.width=cv.height=256;
+  const g=cv.getContext('2d');
+  const grd=g.createRadialGradient(128,128,4,128,128,128);
+  grd.addColorStop(0,'rgba(120,180,255,0.30)');
+  grd.addColorStop(0.5,'rgba(60,120,210,0.10)');
+  grd.addColorStop(1,'rgba(40,90,160,0)');
+  g.fillStyle=grd; g.fillRect(0,0,256,256);
+  return new THREE.CanvasTexture(cv);
+}
+
+/* ----- variable-radius tube builder (parallel-frame) ----- */
+function buildVariableTube(points, radii, radial){
+  const verts=[], idx=[];
+  const up = new THREE.Vector3(0,1,0);
+  const n = points.length;
+  const tangent=new THREE.Vector3(), normal=new THREE.Vector3(), binormal=new THREE.Vector3();
+  for(let i=0;i<n;i++){
+    // tangent from neighbours
+    const a = points[Math.max(0,i-1)], b = points[Math.min(n-1,i+1)];
+    tangent.subVectors(b,a).normalize();
+    binormal.crossVectors(tangent, up);
+    if(binormal.lengthSq()<1e-6) binormal.set(1,0,0);
+    binormal.normalize();
+    normal.crossVectors(binormal, tangent).normalize();
+    for(let s=0;s<=radial;s++){
+      const th = (s/radial)*Math.PI*2;
+      const r = radii[i];
+      const x = points[i].x + (Math.cos(th)*normal.x + Math.sin(th)*binormal.x)*r;
+      const y = points[i].y + (Math.cos(th)*normal.y + Math.sin(th)*binormal.y)*r;
+      const z = points[i].z + (Math.cos(th)*normal.z + Math.sin(th)*binormal.z)*r;
+      verts.push(x,y,z);
+    }
+  }
+  const ring = radial+1;
+  for(let i=0;i<n-1;i++){
+    for(let s=0;s<radial;s++){
+      const a=i*ring+s, b=a+1, c=(i+1)*ring+s, d=c+1;
+      idx.push(a,c,b, b,c,d);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+/* ----- REGIME / STATE color (descriptive, not predictive) -----
+   The "regime" is just a NAME for a region of the continuous energy field —
+   it labels what the geometry already shows, it does not forecast anything.
+   Axes used:  energyNorm = |acceleration| magnitude (how loaded the system is)
+               accel sign = whether energy is building (+) or discharging (-)
+   Loading  : Relaxed(blue) -> Building(green) -> Loaded(yellow) -> Critical(red)
+   Releasing: Release(blue) -> Transition(violet)                                  */
+function regimeColor(d, out){
+  const c = out || new THREE.Color();
+  const m = Math.max(0, Math.min(1, d.energyNorm ?? 0));
+  if((d.accel ?? 0) >= 0){
+    // building / loading ramp: blue(0.60) -> green(0.33) -> yellow(0.15) -> red(0.0)
+    const hue = (m < 0.5)
+      ? THREE.MathUtils.lerp(0.60, 0.33, m/0.5)
+      : THREE.MathUtils.lerp(0.33, 0.0, (m-0.5)/0.5);
+    c.setHSL(hue, 0.80, 0.55);
+  } else {
+    // releasing / transition: blue -> violet as the discharge is more violent
+    c.setHSL(0.58 + 0.20*m, 0.62, 0.55);
+  }
+  return c;
+}
+/* descriptive label for the current region (for readouts only, never an alert) */
+function regimeName(d){
+  const m = Math.max(0, Math.min(1, d.energyNorm ?? 0));
+  if((d.accel ?? 0) < 0) return m > 0.45 ? 'Transition' : 'Releasing';
+  if(m < 0.18) return 'Relaxed';
+  if(m < 0.45) return 'Building';
+  if(m < 0.72) return 'Loaded';
+  return 'Critical';
+}
+
+function makeBackground(){
+  const cv=document.createElement('canvas'); cv.width=cv.height=512;
+  const g=cv.getContext('2d');
+  const grd=g.createRadialGradient(256,200,40,256,256,420);
+  grd.addColorStop(0,'#0c1426'); grd.addColorStop(0.55,'#070b15');
+  grd.addColorStop(1,'#03050a');
+  g.fillStyle=grd; g.fillRect(0,0,512,512);
+  return new THREE.CanvasTexture(cv);
+}
+function makeStarfield(){
+  const n=600, pos=new Float32Array(n*3);
+  for(let i=0;i<n;i++){
+    const r=400+Math.random()*500;
+    const th=Math.random()*Math.PI*2, ph=Math.acos(2*Math.random()-1);
+    pos[i*3]=r*Math.sin(ph)*Math.cos(th);
+    pos[i*3+1]=r*Math.sin(ph)*Math.sin(th);
+    pos[i*3+2]=r*Math.cos(ph);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  return new THREE.Points(g, new THREE.PointsMaterial({ color:0x99b0d8,
+    size:1.1, transparent:true, opacity:0.5, sizeAttenuation:false }));
+}
+function makeHalo(){
+  const cv=document.createElement('canvas'); cv.width=cv.height=128;
+  const g=cv.getContext('2d');
+  const grd=g.createRadialGradient(64,64,0,64,64,64);
+  grd.addColorStop(0,'rgba(255,255,255,1)');
+  grd.addColorStop(0.3,'rgba(200,225,255,0.5)');
+  grd.addColorStop(1,'rgba(120,170,255,0)');
+  g.fillStyle=grd; g.fillRect(0,0,128,128);
+  const t=new THREE.CanvasTexture(cv); return t;
+}
+function makeLabel(text){
+  const cv=document.createElement('canvas'); cv.width=256; cv.height=128;
+  const g=cv.getContext('2d');
+  g.fillStyle='rgba(78,168,255,0.95)'; g.font='bold 52px Segoe UI,sans-serif';
+  g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,128,64);
+  const t=new THREE.CanvasTexture(cv);
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map:t, transparent:true,
+    depthWrite:false }));
+}
+
+/* ============================================================
+   PLAYBACK — NOW is fixed; world scrolls so history recedes.
+   ============================================================ */
+let cursor=0;            // float index of current (NOW) point
+let cursorTarget=0;      // eased toward this (smooth flow / live extrusion)
+let snapVisuals=true;    // skip easing for one frame (loop wrap / live enter)
+let playing=true;
+let speed=0.5;           // start slow so motion is observable
+const speeds=[0.25,0.5,1,2,4];
+
+function updatePlayback(dt){
+  if(playing){
+    cursor += dt * 5 * speed;      // ~5 pts/sec at 1x (slow, observable)
+    if(cursor >= lastIdx){ cursor = 0; snapVisuals = true; }   // loop
+    cursorTarget = cursor;
+  }else{
+    // ease the index toward its target so new live candles extrude smoothly
+    cursor += (cursorTarget - cursor) * Math.min(1, dt*3.5);
+    if(Math.abs(cursorTarget - cursor) < 0.0005) cursor = cursorTarget;
+  }
+  applyCursor();
+  smoothVisuals(dt);
+}
+function applyCursor(){
+  const ci = Math.max(0, Math.min(lastIdx, cursor));
+  // scroll group so current point sits at world z=0 (emergence plane)
+  const localZcur = (ci - lastIdx) * DZ;
+  group.position.z = -localZcur;       // brings current point to z=0
+
+  // interpolate TARGET particle position along the cylindrical wake (-> world)
+  const i0=Math.floor(ci), i1=Math.min(lastIdx,i0+1), f=ci-i0;
+  const wp = scene.userData.wakePos;
+  const p0=wp(i0), p1=wp(i1);
+  T.pos.set(
+    THREE.MathUtils.lerp(p0.x,p1.x,f),
+    THREE.MathUtils.lerp(p0.y,p1.y,f),
+    THREE.MathUtils.lerp(p0.z,p1.z,f) + group.position.z); // local->world
+  T.spineY = THREE.MathUtils.lerp(scene.userData.spinePts[i0].y,
+                                  scene.userData.spinePts[i1].y, f);
+
+  // mass -> size, energy -> brightness, regime(%B) -> color
+  const mr = THREE.MathUtils.lerp(scaleMassR(data[i0]), scaleMassR(data[i1]), f);
+  T.pScale = 1.4 + mr*1.4;
+  const br = THREE.MathUtils.lerp(scaleBright(data[i0]), scaleBright(data[i1]), f);
+  T.emI = 0.4 + br*0.8;
+  // regime/state color: interpolate energy magnitude + direction, then map
+  _regD.energyNorm = THREE.MathUtils.lerp(data[i0].energyNorm, data[i1].energyNorm, f);
+  _regD.accel      = THREE.MathUtils.lerp(data[i0].accel, data[i1].accel, f);
+  regimeColor(_regD, T.col);
+  nowRegime = regimeName(_regD);
+  T.haloScale = 4 + mr*3;
+  T.haloOp = 0.12 + br*0.26;
+
+  // corona EXTENT = uncertainty (wick-dominated indecision)
+  const unc = THREE.MathUtils.lerp(data[i0].uncertainty, data[i1].uncertainty, f);
+  T.corScale = 6 + unc*24;
+  T.corOp = 0.05 + unc*0.4;
+
+  // current FIELD TENSION target at NOW
+  T.tension = tensionArr ? THREE.MathUtils.lerp(tensionArr[i0], tensionArr[i1], f) : 0;
+
+  // clock + scrub (date for daily base; date + HH:MM for intraday)
+  const iso=new Date(data[i0].t).toISOString();
+  document.getElementById('clock').textContent =
+    baseTf==='1d' ? iso.slice(0,10) : iso.slice(0,10)+' '+iso.slice(11,16);
+  scrub.value = (ci/lastIdx*100).toFixed(1);
+}
+
+// target state written by applyCursor; smoothed onto meshes each frame
+const T = { pos:new THREE.Vector3(), col:new THREE.Color(0xffffff), spineY:0,
+  pScale:1.4, emI:1, haloScale:8, haloOp:0.5, corScale:6, corOp:0, tension:0 };
+function smoothVisuals(dt){
+  const k = snapVisuals ? 1 : Math.min(1, dt*7);   // exponential glide
+  snapVisuals = false;
+  particle.position.lerp(T.pos, k);
+  halo.position.copy(particle.position);
+  corona.position.copy(particle.position);
+  particle.scale.setScalar(THREE.MathUtils.lerp(particle.scale.x, T.pScale, k));
+  particle.material.color.lerp(T.col, k);
+  particle.material.emissive.copy(particle.material.color);
+  particle.material.emissiveIntensity =
+    THREE.MathUtils.lerp(particle.material.emissiveIntensity, T.emI, k);
+  halo.material.color.copy(particle.material.color);
+  halo.scale.setScalar(THREE.MathUtils.lerp(halo.scale.x, T.haloScale, k));
+  halo.material.opacity = THREE.MathUtils.lerp(halo.material.opacity, T.haloOp, k);
+  corona.material.color.copy(particle.material.color);
+  corona.scale.setScalar(THREE.MathUtils.lerp(corona.scale.x, T.corScale, k));
+  corona.material.opacity = THREE.MathUtils.lerp(corona.material.opacity, T.corOp, k);
+  nowTension += (T.tension - nowTension) * k;
+  // spoke: spine center (NOW) -> smoothed particle position
+  const arr = spoke.geometry.attributes.position.array;
+  arr[0]=0; arr[1]=T.spineY; arr[2]=0;
+  arr[3]=particle.position.x; arr[4]=particle.position.y; arr[5]=particle.position.z;
+  spoke.geometry.attributes.position.needsUpdate = true;
+}
+
+/* ============================================================
+   LAYER 5 — OBSERVATION (hover inspection)
+   ============================================================ */
+const ray = new THREE.Raycaster();
+ray.params.Points.threshold = 1.6;
+const mouse = new THREE.Vector2();
+const tooltip = document.getElementById('tooltip');
+let mouseX=0, mouseY=0;
+
+addEventListener('pointermove', e=>{
+  mouseX=e.clientX; mouseY=e.clientY;
+  mouse.x = (e.clientX/innerWidth)*2-1;
+  mouse.y = -(e.clientY/innerHeight)*2+1;
+});
+function checkHover(){
+  if(!wakeMesh) return;
+  ray.setFromCamera(mouse, camera);
+  const hits = ray.intersectObject(wakeMesh);
+  // ignore future-clipped instances
+  let hit=null;
+  for(const h of hits){
+    if(h.point.z <= 0.6){ hit=h; break; }
+  }
+  if(hit){
+    const d = data[hit.instanceId];
+    const reg = regimeLabel(d.pctB, d.width, d.close);
+    tooltip.style.display='block';
+    tooltip.style.left=mouseX+'px';
+    tooltip.style.top=mouseY+'px';
+    tooltip.innerHTML =
+      `<div class="d">${new Date(d.t).toISOString().slice(0,10)}</div>`+
+      `<div><span class="k">Close</span><span class="v">$${fmt(d.close)}</span></div>`+
+      `<div><span class="k">Mean (SMA)</span><span class="v">$${fmt(d.sma)}</span></div>`+
+      `<div><span class="k">Upper / Lower</span><span class="v">$${fmt(d.upper)} / $${fmt(d.lower)}</span></div>`+
+      `<div><span class="k">Band width</span><span class="v">$${fmt(d.width)}</span></div>`+
+      `<div><span class="k">%B (pos in band)</span><span class="v">${(d.pctB*100).toFixed(0)}%</span></div>`+
+      `<div><span class="k">Momentum (return)</span><span class="v">${(d.ret*100).toFixed(2)}%</span></div>`+
+      `<div><span class="k">Energy (accel)</span><span class="v">${(d.accel*100).toFixed(2)}%</span></div>`+
+      `<div><span class="k">Mass (volume)</span><span class="v">$${fmtB(d.vol)}</span></div>`+
+      `<div><span class="k">Coherence (body/range)</span><span class="v">${(d.coherence*100).toFixed(0)}%</span></div>`+
+      (d.htf ? `<div><span class="k">HTF pos (SMA-${HTF_PERIOD} band)</span><span class="v">${(((d.close-d.htf.lower)/Math.max(1e-9,d.htf.width))*100).toFixed(0)}%</span></div>` : '')+
+      (tensionArr ? `<div><span class="k">Field tension</span><span class="v">${(tensionArr[hit.instanceId]*100|0)}%</span></div>` : '')+
+      `<div><span class="k">Phase</span><span class="v">${(d.phase).toFixed(2)} rad</span></div>`+
+      `<div class="regime"><span class="k">Regime</span><span class="v" style="color:#${regimeColor(d).getHexString()}">${regimeName(d)}</span></div>`+
+      `<div><span class="k">Field</span><span class="v">${reg}</span></div>`;
+  }else{
+    tooltip.style.display='none';
+  }
+}
+function regimeLabel(pctB, width, close){
+  const w = width/close;
+  const tension = w<0.06 ? 'compressed' : w>0.16 ? 'expanded' : 'neutral';
+  const pos = pctB>0.85 ? 'upper wall' : pctB<0.15 ? 'lower wall' : 'mid-channel';
+  return `${tension} · ${pos}`;
+}
+const fmt = n => n.toLocaleString('en-US',{maximumFractionDigits:0});
+const fmtB = n => n>=1e9 ? (n/1e9).toFixed(1)+'B'
+  : n>=1e6 ? (n/1e6).toFixed(1)+'M' : fmt(n);
+
+/* ============================================================
+   UI WIRING
+   ============================================================ */
+const scrub = document.getElementById('scrub');
+const playBtn = document.getElementById('play');
+const speedBtn = document.getElementById('speed');
+playBtn.onclick = ()=>{ if(liveMode) setLive(false); playing=!playing;
+  playBtn.textContent = playing ? '⏸ Pause' : '▶ Play'; };
+scrub.oninput = ()=>{ if(liveMode) setLive(false); playing=false; playBtn.textContent='▶ Play';
+  cursor = cursorTarget = (scrub.value/100)*lastIdx; snapVisuals=true; applyCursor(); };
+speedBtn.textContent = speed+'×';
+speedBtn.style.cursor = 'pointer';
+speedBtn.onclick = ()=>{ let i=speeds.indexOf(speed); i=(i+1)%speeds.length;
+  speed=speeds[i]; speedBtn.textContent=speed+'×'; };
+const htfBtn = document.getElementById('htf');
+htfBtn.onclick = ()=>{ if(!htfGroup) return; htfGroup.visible=!htfGroup.visible;
+  _htfVisible = htfGroup.visible;
+  htfBtn.textContent = htfGroup.visible ? 'HTF ▣' : 'HTF ▢'; };
+
+// ---- timeframe selector (v0.9.6): base interval + HTF channel period ----
+const baseTfBtn = document.getElementById('baseTf');
+const htfPBtn   = document.getElementById('htfP');
+const htfLegend = document.getElementById('htfLegend');
+let tfBusy = false;                       // guard against overlapping reloads
+function updateTfUi(){
+  baseTfBtn.textContent = 'Base · ' + BASES[baseTf].label;
+  htfPBtn.textContent   = 'HTF · ' + HTF_PERIOD;
+  if(htfLegend) htfLegend.textContent =
+    `Higher-timeframe envelope — SMA-${HTF_PERIOD} ±2σ (nested, ${BASES[baseTf].label})`;
+}
+// re-translate the current rows with the present HTF_PERIOD and rebuild (no re-fetch)
+function applyHtfPeriod(){
+  if(!liveRows) return;
+  buildScene(translate(liveRows));
+  if(!liveMode){ cursor=Math.min(cursor,lastIdx); cursorTarget=cursor; snapVisuals=true; applyCursor(); }
+  updateTfUi();
+  if(selectedT!=null) renderInfer();
+}
+// re-fetch for a new base interval, then rebuild from scratch
+async function reloadBase(){
+  if(tfBusy) return; tfBusy=true;
+  const wasLive = liveMode;
+  if(liveMode) setLive(false);
+  baseTfBtn.textContent='Base · …'; srcDot.style.background='#ffd166';
+  srcTxt.textContent = `loading ${BASES[baseTf].label} candles…`;
+  // a selection/anchor from another timeframe is meaningless now
+  selectedT=null; anchorMode=false; anchorT=null;
+  try{
+    const { rows, simulated, source } = await loadData();
+    liveReal = !simulated && source.startsWith('Binance');
+    srcLabel = source;
+    liveRows = rows.map(r=>({...r}));
+    _framed = false;                       // re-frame: candle count/scale changed materially
+    buildScene(translate(rows));
+    cursor=cursorTarget=lastIdx; snapVisuals=true; applyCursor();
+    _liveInferSig='';
+  }catch(e){ console.warn('reloadBase failed:', e); }
+  updateTfUi(); updateCsUi(); renderInfer();
+  tfBusy=false;
+  if(wasLive) setLive(true);
+  else { srcDot.style.background = liveReal ? '#4ade80' : '#ff9f43';
+         srcTxt.textContent = `${srcLabel} · ${N} ${BASES[baseTf].label} candles BTC/USD (replay)`; }
+}
+baseTfBtn.onclick = ()=>{
+  if(tfBusy) return;
+  const keys=Object.keys(BASES); baseTf = keys[(keys.indexOf(baseTf)+1)%keys.length];
+  reloadBase();
+};
+htfPBtn.onclick = ()=>{
+  HTF_PERIOD = HTF_OPTIONS[(HTF_OPTIONS.indexOf(HTF_PERIOD)+1)%HTF_OPTIONS.length];
+  applyHtfPeriod();
+};
+
+// chrome-less desktop mode + fullscreen
+const toggleCinema = ()=> document.body.classList.toggle('cinema');
+const toggleFull = ()=>{ if(!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.(); };
+document.getElementById('cinema').onclick = toggleCinema;
+
+// ---- camera mode buttons + phase-map cross-section ----
+document.querySelectorAll('#cambar button[data-view]').forEach(b=>{
+  b.onclick = ()=> setView(b.dataset.view);
+});
+let phaseMapOn = false;
+const phaseWrap = document.getElementById('phasewrap');
+const phaseToggleBtn = document.getElementById('phaseToggle');
+const pcv = document.getElementById('phasemap');
+const pctx = pcv.getContext('2d');
+function togglePhaseMap(on){
+  phaseMapOn = (on===undefined) ? !phaseMapOn : on;
+  phaseWrap.classList.toggle('on', phaseMapOn);
+  phaseToggleBtn.innerHTML = `Phase-map panel: ${phaseMapOn?'on':'off'}<span class="key">P</span>`;
+}
+phaseToggleBtn.onclick = ()=> togglePhaseMap();
+
+// ---- SELECTION (shared anchor between the tube and the cross-section) ----
+// A point selected by clicking either view. Tracked by timestamp so it survives
+// live rebuilds / index shifts. null = nothing selected (panels stay in default).
+let selectedT = null;          // timestamp of the selected day, or null
+let _pmPts = [];               // [{i,x,y}] phase-map dot screen positions for hit-testing
+// ---- cross-section vantage (v0.9.3) ----
+// The cross-section is observed FROM a vantage, looking one direction for a depth.
+// Forward past NOW is the VOID: the future is unrendered potential, never faked.
+let csDir   = -1;              // look direction: -1 = backward (past), +1 = forward (toward NOW)
+let csDepth = 120;             // how many days deep the view reaches (fade range)
+let anchorMode = false;        // pin the vantage independent of selection
+let anchorT = null;            // pinned vantage timestamp (anchor mode)
+function idxForT(t){
+  if(t==null || !data) return -1;
+  let best=-1, bd=Infinity;
+  for(let i=0;i<data.length;i++){ const dd=Math.abs(data[i].t-t); if(dd<bd){ bd=dd; best=i; } }
+  return bd<=43200000 ? best : -1;   // within half a day = same daily point
+}
+
+// ---- cross-section vantage controls (direction / depth / anchor) ----
+const csDirBtn    = document.getElementById('csDir');
+const csAnchorBtn = document.getElementById('csAnchor');
+const csDepthInp  = document.getElementById('csDepth');
+const csDepthVal  = document.getElementById('csDepthVal');
+const csCap       = document.getElementById('csCap');
+function updateCsUi(){
+  csDirBtn.textContent   = csDir<0 ? '◀ Looking back' : 'Looking forward ▶';
+  csDepthVal.textContent = csDepth + ' days';
+  csAnchorBtn.classList.toggle('on', anchorMode);
+  csAnchorBtn.textContent= anchorMode ? '⚓ Anchored · release' : '⚓ Anchor';
+  const from = anchorMode ? 'the anchor'
+             : (selectedT!=null ? 'the selected point' : 'NOW');
+  csCap.textContent = `Looking ${csDir<0?'back':'forward'} ${csDepth}d from ${from} · fade = depth`;
+}
+csDirBtn.onclick    = ()=>{ csDir = -csDir; updateCsUi(); };
+csDepthInp.oninput  = ()=>{ csDepth = +csDepthInp.value; updateCsUi(); };
+csAnchorBtn.onclick = ()=>{
+  if(anchorMode){ anchorMode=false; anchorT=null; }
+  else {
+    const sIdx=idxForT(selectedT);                          // pin to selection, else live edge
+    const v = sIdx>=0 ? sIdx : Math.max(0,Math.min(lastIdx,Math.round(cursor)));
+    if(data && data[v]){ anchorT=data[v].t; anchorMode=true; }
+  }
+  updateCsUi();
+};
+updateCsUi();
+
+// Cross-section "looking into the tube": angle = phase, radius = distance from mean
+// (1.0 = the volatility wall). Purely a re-projection of the same data, no new signal.
+function drawPhaseMap(){
+  if(!data) return;
+  const W=pcv.width, H=pcv.height, cx=W/2, cy=H/2, maxR=Math.min(cx,cy)-16;
+  pctx.clearRect(0,0,W,H);
+  _pmPts.length=0;
+  // rings: mid-band (0.5) and the wall (1.0)
+  pctx.strokeStyle='rgba(120,150,200,0.20)'; pctx.lineWidth=1;
+  for(const rr of [0.5,1.0]){ pctx.beginPath(); pctx.arc(cx,cy,maxR*rr,0,Math.PI*2); pctx.stroke(); }
+  pctx.strokeStyle='rgba(120,150,200,0.12)';
+  pctx.beginPath(); pctx.moveTo(cx-maxR,cy); pctx.lineTo(cx+maxR,cy);
+  pctx.moveTo(cx,cy-maxR); pctx.lineTo(cx,cy+maxR); pctx.stroke();
+  // axis labels (above/below mean, phase 0/180)
+  pctx.fillStyle='rgba(150,175,215,0.7)'; pctx.font='10px system-ui'; pctx.textAlign='center';
+  pctx.fillText('+90° above', cx, cy-maxR-5);
+  pctx.fillText('−90° below', cx, cy+maxR+11);
+  pctx.textAlign='left';  pctx.fillText('0°', cx+maxR+2, cy+3);
+  pctx.textAlign='right'; pctx.fillText('180°', cx-maxR-2, cy+3);
+  // ---- vantage + direction + depth (v0.9.3) ----
+  const ci = Math.max(0, Math.min(lastIdx, Math.round(cursor)));
+  const aIdx = idxForT(anchorT), sIdx = idxForT(selectedT);
+  // vantage = the point we observe FROM: anchor (if pinned) > selection > live edge
+  const vantage = (anchorMode && aIdx>=0) ? aIdx : (sIdx>=0 ? sIdx : ci);
+  const polar = (d)=>{
+    const half=Math.max(1e-9,(d.width*scaleY)/2);
+    const rN=Math.min(1.18, Math.abs(d.dev)*scaleY/half);
+    return [cx+Math.cos(d.phase)*rN*maxR, cy-Math.sin(d.phase)*rN*maxR];
+  };
+  // forward past the knife-edge of NOW is the VOID — never extrapolated/faked
+  const fullVoid = (csDir>0) && (vantage>=lastIdx);
+
+  // visible scatter: points within [0..csDepth] depth from the vantage along csDir
+  if(!fullVoid){
+    const lo = csDir>0 ? vantage : Math.max(0, vantage-csDepth);
+    const hi = csDir>0 ? Math.min(lastIdx, vantage+csDepth) : vantage;
+    for(let i=lo;i<=hi;i++){
+      const d=data[i]; if(!d) continue;
+      const depth=Math.abs(i-vantage);
+      const age=Math.min(1, depth/csDepth);                 // fade = depth from vantage
+      const [x,y]=polar(d);
+      const col=regimeColor(d);
+      pctx.fillStyle=`rgba(${(col.r*255)|0},${(col.g*255)|0},${(col.b*255)|0},${(1-age*0.82).toFixed(2)})`;
+      pctx.beginPath(); pctx.arc(x,y, depth===0?0:1.4+(1-age)*1.6, 0,Math.PI*2); pctx.fill();
+      _pmPts.push({ i, x, y });
+    }
+    // looking forward and the view reaches NOW: mark reality's edge, void beyond
+    if(csDir>0 && lastIdx>vantage && lastIdx<=vantage+csDepth){
+      const [x,y]=polar(data[lastIdx]);
+      pctx.strokeStyle='rgba(234,246,255,0.5)'; pctx.lineWidth=1; pctx.setLineDash([3,3]);
+      pctx.beginPath(); pctx.arc(x,y,4.5,0,Math.PI*2); pctx.stroke(); pctx.setLineDash([]);
+      pctx.fillStyle='rgba(150,175,215,0.62)'; pctx.font='italic 8.5px system-ui'; pctx.textAlign='left';
+      pctx.fillText('NOW · void beyond', x+7, y+3);
+    }
+  }
+
+  // THE VOID — at the knife-edge looking forward, render emptiness (no fake data)
+  if(fullVoid){
+    pctx.fillStyle='rgba(2,4,9,0.82)';
+    pctx.beginPath(); pctx.arc(cx,cy,maxR+14,0,Math.PI*2); pctx.fill();
+    pctx.textAlign='center';
+    pctx.fillStyle='rgba(120,150,200,0.88)'; pctx.font='600 11px system-ui';
+    pctx.fillText('▸ THE VOID', cx, cy-6);
+    pctx.fillStyle='rgba(120,150,200,0.5)'; pctx.font='italic 9.5px system-ui';
+    pctx.fillText('the future is unrendered potential', cx, cy+10);
+    pctx.fillText('no data ahead of NOW', cx, cy+22);
+  }
+
+  // "we are here": the selection (or the vantage), faded by its depth from the vantage
+  const whereIdx = sIdx>=0 ? sIdx : vantage;
+  const wDepth = csDir*(whereIdx - vantage);                // signed depth along look dir
+  const inField = whereIdx>=0 && whereIdx<=lastIdx && wDepth>=0 && wDepth<=csDepth;
+  if(inField){
+    const [x,y]=polar(data[whereIdx]);
+    const picked = sIdx>=0;
+    const fade = 0.45 + 0.55*(1-Math.min(1, Math.abs(wDepth)/csDepth));   // fainter when deep
+    pctx.globalAlpha = fade;
+    pctx.strokeStyle = picked ? '#9fe0ff' : '#eaf6ff'; pctx.lineWidth=2;
+    pctx.beginPath(); pctx.arc(x,y, picked?6.5:5, 0,Math.PI*2); pctx.stroke();
+    pctx.fillStyle = picked ? '#9fe0ff' : '#eaf6ff';
+    pctx.beginPath(); pctx.arc(x,y,2.4,0,Math.PI*2); pctx.fill();
+    pctx.globalAlpha = 1;
+    pctx.fillStyle='rgba(120,230,160,0.92)'; pctx.font='9px system-ui'; pctx.textAlign='left';
+    pctx.fillText(picked ? 'we are here (selected)' : 'we are here', x+8, y-6);
+  }else if(sIdx>=0){
+    pctx.fillStyle='rgba(255,159,67,0.88)'; pctx.font='italic 9px system-ui'; pctx.textAlign='center';
+    pctx.fillText('selected point is outside this field of view', cx, cy+maxR+24);
+  }
+
+  // anchor marker (the pinned front reference), distinct from "we are here"
+  if(anchorMode && aIdx>=0 && !fullVoid){
+    const [x,y]=polar(data[aIdx]);
+    pctx.strokeStyle='#f5c542'; pctx.lineWidth=2;
+    pctx.beginPath(); pctx.arc(x,y,7.5,0,Math.PI*2); pctx.stroke();
+    pctx.fillStyle='rgba(245,197,66,0.95)'; pctx.font='600 9px system-ui'; pctx.textAlign='left';
+    pctx.fillText('⚓ anchor', x+9, y+11);
+  }
+  // center = the attractor (mean)
+  pctx.fillStyle='#f5c542'; pctx.beginPath(); pctx.arc(cx,cy,2.5,0,Math.PI*2); pctx.fill();
+}
+
+/* ============================================================
+   SELECTION + DYNAMIC "WHAT WE CAN INFER"
+   Click any point (tube node or cross-section dot) -> it becomes the shared
+   "we are here". The infer panel then DESCRIBES the geometry at that point —
+   strictly observational, never prescriptive or predictive. Deselect (× / Esc /
+   click empty space) returns the panel to its static overview.
+   ============================================================ */
+const inferEl    = document.getElementById('infer');
+const inferTitle = document.getElementById('inferTitle');
+const inferBody  = document.getElementById('inferBody');
+const inferClear = document.getElementById('inferClear');
+const selLabel   = document.getElementById('selLabel');
+
+const INFER_STATIC =
+  `<div class="r"><b>Constriction + high energy</b> → space is loading</div>`+
+  `<div class="r"><b>Expansion + low energy</b> → drift / discharge</div>`+
+  `<div class="r"><b>Tight corona</b> → more coherent / decisive</div>`+
+  `<div class="r"><b>Fuzzy corona</b> → less predictable / indecisive</div>`+
+  `<div class="r"><b>Color shift</b> → regime is changing</div>`+
+  `<div class="r"><b>Multi-timeframe alignment</b> → stronger structure</div>`;
+
+// descriptive (never prescriptive) observations of the geometry at a point
+function buildInfer(d){
+  const rows=[];
+  const w = d.width/d.close;                                   // band tension
+  if(w<0.06)      rows.push(['#ff6b5e','Constriction','the envelope is constricting — space is loading, field tension is high.']);
+  else if(w>0.16) rows.push(['#4ea8ff','Expansion','the envelope is wide open — energy is discharging into drift.']);
+  else            rows.push(['#8aa0c0','Neutral width','the envelope is at a middling width — neither loaded nor slack.']);
+  if(d.pctB>0.85)      rows.push(['#ffd166','Upper wall','riding the upper wall, stretched well above the mean.']);
+  else if(d.pctB<0.15) rows.push(['#ffd166','Lower wall','pressed to the lower wall, stretched well below the mean.']);
+  else                 rows.push(['#8aa0c0','Mid-channel','sitting mid-channel, close to the attractor mean.']);
+  if(d.coherence>0.66)      rows.push(['#7CFC9A','Tight corona','the move is coherent — a decisive body fills its range.']);
+  else if(d.coherence<0.33) rows.push(['#c77dff','Fuzzy corona','the corona is indecisive — wicks dominate the body.']);
+  const rc = '#'+regimeColor(d).getHexString();
+  const dir = (d.accel ?? 0) >= 0 ? 'energy is building (accelerating)' : 'energy is releasing (decelerating)';
+  rows.push([rc, regimeName(d)+' regime', `the colour reads ${regimeName(d).toLowerCase()} — ${dir}.`]);
+  if(d.htf){
+    const hpos=(d.close-d.htf.lower)/Math.max(1e-9,d.htf.width);
+    const aligned=(d.pctB>0.6 && hpos>0.6)||(d.pctB<0.4 && hpos<0.4);
+    if(aligned) rows.push(['#7CFC9A','Timeframe alignment','daily and higher-timeframe envelopes lean the same way — stronger structure.']);
+    else        rows.push(['#8aa0c0','Timeframe divergence','daily and higher-timeframe envelopes disagree — looser structure.']);
+  }
+  return rows;
+}
+// categorical fingerprint of a point's geometry — the panel only re-renders when
+// one of these buckets actually changes, so the live lens stays calm (no thrash)
+function inferSignature(d){
+  const w=d.width/d.close;
+  const tens=w<0.06?'C':w>0.16?'E':'N';
+  const pos=d.pctB>0.85?'U':d.pctB<0.15?'L':'M';
+  const coh=d.coherence>0.66?'T':d.coherence<0.33?'F':'-';
+  const dir=(d.accel ?? 0)>=0?'+':'-';
+  let htf='';
+  if(d.htf){ const hp=(d.close-d.htf.lower)/Math.max(1e-9,d.htf.width);
+    htf=((d.pctB>0.6&&hp>0.6)||(d.pctB<0.4&&hp<0.4))?'A':'D'; }
+  return [tens,pos,coh,regimeName(d),dir,htf].join('|');
+}
+// crossfade: swap the panel's body through a brief opacity dip so it breathes
+let _inferLast=null, _inferFadeT=null;
+function setInferHTML(html){
+  if(html===_inferLast) return;                // already showing this -> no flicker
+  _inferLast=html;
+  inferBody.style.opacity='0';
+  clearTimeout(_inferFadeT);
+  _inferFadeT=setTimeout(()=>{ inferBody.innerHTML=html; inferBody.style.opacity='1'; }, 200);
+}
+// live auto-track throttle: re-render only on a real bucket change, and never
+// more than once per interval (debounces flip-flopping at a bucket boundary)
+let _liveInferSig='', _lastInferAt=0;
+function renderInferFor(idx, live){
+  const d=data[idx];
+  inferEl.classList.toggle('sel', !live);   // 'sel' = user selection (shows × clear); not in live
+  inferEl.classList.toggle('live', !!live);
+  inferTitle.textContent='What we can infer';
+  const date=new Date(d.t).toISOString().slice(0,10);
+  const rc='#'+regimeColor(d).getHexString();
+  const head = live
+    ? `<div class="dhead"><span class="livedot"></span>NOW · ${date}<span class="reg" style="color:${rc}">${regimeName(d)}</span></div>`
+    : `<div class="dhead">${date}<span class="reg" style="color:${rc}">${regimeName(d)}</span></div>`;
+  let html=head;
+  for(const [c,t,desc] of buildInfer(d))
+    html+=`<div class="obs" style="--c:${c}"><b>${t}</b> → ${desc}</div>`;
+  setInferHTML(html);
+}
+function renderInfer(){
+  const idx = idxForT(selectedT);
+  if(idx>=0){ renderInferFor(idx, false); return; }          // a point is selected
+  if(liveMode && data && data[lastIdx]){                     // LIVE + unselected -> track NOW
+    renderInferFor(lastIdx, true);
+    _liveInferSig=inferSignature(data[lastIdx]); _lastInferAt=performance.now();
+    return;
+  }
+  inferEl.classList.remove('sel'); inferEl.classList.remove('live');   // static overview
+  inferTitle.textContent='What we can infer';
+  setInferHTML(INFER_STATIC);
+}
+// driven every frame; honours selection (no override) and the calm-now throttle
+function liveInferTick(){
+  if(selectedT!=null || !liveMode || !data) return;
+  const d=data[lastIdx]; if(!d) return;
+  const sig=inferSignature(d);
+  if(sig===_liveInferSig) return;                            // nothing categorical changed
+  if(performance.now()-_lastInferAt < 1500) return;          // debounce boundary flip-flop
+  _liveInferSig=sig; _lastInferAt=performance.now();
+  renderInferFor(lastIdx, true);
+}
+
+// in-world ring marker that pins the selected point in 3-D space
+let selMarker=null;
+function ensureSelMarker(){
+  if(selMarker) return;
+  selMarker=new THREE.Mesh(
+    new THREE.RingGeometry(2.1, 3.0, 40),
+    new THREE.MeshBasicMaterial({ color:0x9fe0ff, transparent:true, opacity:0.95,
+      side:THREE.DoubleSide, depthTest:false, blending:THREE.AdditiveBlending, toneMapped:false }));
+  selMarker.renderOrder=999; selMarker.visible=false;
+  scene.add(selMarker);
+}
+const _selP=new THREE.Vector3();
+function updateSelection(){
+  // auto-release a pinned anchor that has aged off the back of history
+  if(anchorMode && idxForT(anchorT)<0){ anchorMode=false; anchorT=null; updateCsUi(); }
+  const idx=idxForT(selectedT);
+  if(idx<0){ if(selMarker) selMarker.visible=false; selLabel.style.display='none';
+    if(selectedT!=null && data){ selectedT=null; renderInfer(); }   // scrolled off history
+    return; }
+  ensureSelMarker();
+  const wp=scene.userData.wakePos(idx);                 // local (group) coords
+  _selP.set(wp.x, wp.y, wp.z + group.position.z);        // -> world
+  selMarker.position.copy(_selP);
+  selMarker.lookAt(camera.position);
+  const pulse=1+0.12*Math.sin(clock.elapsedTime*4);
+  selMarker.scale.setScalar(pulse);
+  selMarker.visible=true;
+  // HTML label projected to screen (hide when behind the camera or off-view)
+  const v=_selP.clone().project(camera);
+  if(v.z>1 || v.x<-1.1 || v.x>1.1 || v.y<-1.1 || v.y>1.1){ selLabel.style.display='none'; return; }
+  const sx=(v.x*0.5+0.5)*innerWidth, sy=(-v.y*0.5+0.5)*innerHeight;
+  const d=data[idx];
+  selLabel.innerHTML=`we are here<span class="sub">${new Date(d.t).toISOString().slice(0,10)}</span>`;
+  selLabel.style.left=sx+'px'; selLabel.style.top=sy+'px';
+  selLabel.style.display = document.body.classList.contains('cinema') ? 'none' : 'block';
+}
+function selectByIndex(idx){
+  if(idx<0 || idx>lastIdx) return;
+  selectedT=data[idx].t;
+  renderInfer(); updateCsUi();
+}
+function deselect(){
+  if(selectedT==null) return;
+  selectedT=null;
+  if(selMarker) selMarker.visible=false;
+  selLabel.style.display='none';
+  renderInfer(); updateCsUi();
+}
+inferClear.onclick=deselect;
+setInferHTML(INFER_STATIC);    // static overview at load (LIVE auto-track engages via setLive)
+
+// click-to-pick on the 3-D scene (distinguish a click from an orbit-drag)
+let _downX=0,_downY=0,_downT=0;
+addEventListener('pointerdown', e=>{ _downX=e.clientX; _downY=e.clientY; _downT=performance.now(); });
+addEventListener('pointerup', e=>{
+  if(e.button!==0) return;
+  if(Math.hypot(e.clientX-_downX, e.clientY-_downY)>6) return;     // dragged -> orbit, not a pick
+  if(performance.now()-_downT>500) return;                         // long press -> ignore
+  if(e.target.closest('.panel')) return;                           // UI click, not a scene pick
+  if(!wakeMesh) return;
+  mouse.x=(e.clientX/innerWidth)*2-1; mouse.y=-(e.clientY/innerHeight)*2+1;
+  ray.setFromCamera(mouse, camera);
+  const hits=ray.intersectObjects([wakeMesh, particle].filter(Boolean), false);
+  let pick=-1;
+  for(const h of hits){
+    if(h.object===particle){ pick=Math.max(0,Math.min(lastIdx,Math.round(cursor))); break; }
+    if(h.point.z<=0.6){ pick=h.instanceId; break; }                // ignore future-clipped nodes
+  }
+  if(pick>=0) selectByIndex(pick); else deselect();
+});
+
+// click-to-pick on the cross-section: nearest plotted dot wins
+pcv.addEventListener('click', e=>{
+  const r=pcv.getBoundingClientRect();
+  const mx=(e.clientX-r.left)*(pcv.width/r.width);
+  const my=(e.clientY-r.top)*(pcv.height/r.height);
+  let best=-1, bd=14*14;
+  for(const p of _pmPts){ const dd=(p.x-mx)**2+(p.y-my)**2; if(dd<bd){ bd=dd; best=p.i; } }
+  if(best>=0) selectByIndex(best);
+});
+
+// master luminosity (Shift+Up/Down) + bloom toggle (B)
+const bloomReadout = document.getElementById('bloomReadout');
+let _lumFade=null, _savedStrength=bloom.strength;
+function showReadout(txt){
+  bloomReadout.textContent = txt;
+  bloomReadout.style.opacity = '1';
+  clearTimeout(_lumFade);
+  _lumFade = setTimeout(()=>{ bloomReadout.style.opacity='0'; }, 1500);
+}
+function setLuminosity(v){
+  luminosity = Math.max(0.1, Math.min(3.0, +v.toFixed(1)));
+  applyLuminosity();                                   // re-light the structure
+  showReadout(`luminosity ${luminosity.toFixed(1)}×`);
+}
+addEventListener('keydown', e=>{
+  if(e.target.tagName==='INPUT') return;
+  const k = e.key.toLowerCase();
+  if(k==='c') toggleCinema();
+  else if(k==='f') toggleFull();
+  else if(k>='1' && k<='5'){ setView(['iso','side','front','chase','top'][+k-1]); }
+  else if(k==='p') togglePhaseMap();
+  else if(k==='escape') deselect();
+  else if(e.shiftKey && e.key==='ArrowUp'){ e.preventDefault(); setLuminosity(luminosity+0.1); }
+  else if(e.shiftKey && e.key==='ArrowDown'){ e.preventDefault(); setLuminosity(luminosity-0.1); }
+  else if(k==='b'){
+    if(bloomOn){ _savedStrength=bloom.strength; bloom.strength=0; bloomOn=false; }
+    else { bloom.strength=_savedStrength||0.32; bloomOn=true; }
+    showReadout(bloomOn ? `bloom on (${bloom.strength.toFixed(2)})` : 'bloom off');
+  }
+});
+
+addEventListener('resize', ()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  composer.setSize(innerWidth,innerHeight);
+  bloom.setSize(innerWidth,innerHeight);
+});
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+const clock = new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+  if(group) updatePlayback(dt);
+  // base NOW-ring pulse; faster + hotter as live field tension rises
+  if(nowRing){
+    const rate = 2 + nowTension*6;                       // tension quickens the pulse
+    const p=0.5+0.5*Math.sin(clock.elapsedTime*rate);
+    nowRing.material.opacity = 0.35 + 0.35*p + nowTension*0.25;
+    nowRing.scale.setScalar(1 + 0.015*p + nowTension*0.04);
+    nowRing.material.color.setRGB(0.56+0.44*nowTension, 0.82-0.4*nowTension, 1.0-0.85*nowTension)
+      .multiplyScalar(luminosity);                     // membrane lights with the system
+  }
+  // membrane disc flushes warm under compression (subtle muscle-tension glow)
+  if(membraneDisc){
+    membraneDisc.material.opacity = 0.32 + nowTension*0.4;   // translucency unchanged by luminosity
+    membraneDisc.material.color.setRGB(1.0, 1.0-0.55*nowTension, 1.0-0.85*nowTension)
+      .multiplyScalar(luminosity);
+  }
+  // tension shell breathes so compression zones feel like contracting muscle
+  if(tensionShellMat){
+    tensionShellMat.opacity = 0.45 + 0.2*(0.5+0.5*Math.sin(clock.elapsedTime*3));
+  }
+  updateCamera(dt);
+  updateDepthCue(dt);
+  controls.update();
+  checkHover();
+  if(phaseMapOn) drawPhaseMap();
+  updateSelection();
+  liveInferTick();
+  composer.render();
+}
+
+// camera-mode tween + live chase follow
+function updateCamera(dt){
+  if(camTween){
+    const tw = camTween;
+    tw.t = Math.min(1, tw.t + dt/tw.dur);
+    const e = tw.t<0.5 ? 2*tw.t*tw.t : 1-Math.pow(-2*tw.t+2,2)/2;  // easeInOutQuad
+    camera.position.lerpVectors(tw.fromP, tw.toP, e);
+    controls.target.lerpVectors(tw.fromT, tw.toT, e);
+    if(tw.t>=1){ camTween=null; controls.enabled=true; }  // restore orbit on arrival
+    return;
+  }
+  if(camMode==='chase' && particle){
+    // glide in behind & above the live particle, looking toward NOW
+    _camT.copy(particle.position);
+    _camP.set(particle.position.x*0.4, particle.position.y + 10, particle.position.z + 34);
+    camera.position.lerp(_camP, Math.min(1, dt*3));
+    controls.target.lerp(_camT, Math.min(1, dt*3));
+  }
+}
+
+// FRONT-VIEW DEPTH CUE (v0.9.5) — looking down the barrel, fog mirrors the
+// cross-section's fade-with-distance: NOW (the emergence plane) stays crisp and
+// history dissolves into the void by the same csDepth the cross-section uses.
+// Eased each frame so switching views never pops. Other views keep gentle fog.
+function updateDepthCue(dt){
+  let nNear = 150, nFar = 360;                       // default gentle fog
+  if(camMode==='front' && particle){
+    const nowDist = camera.position.distanceTo(particle.position);   // distance to NOW
+    nNear = Math.max(8, nowDist - 12);               // NOW + freshest days stay crisp
+    nFar  = nowDist + Math.max(24, csDepth*DZ);      // fully dissolved csDepth days back
+  }
+  const k = Math.min(1, dt*4);                       // ease toward the target fog band
+  scene.fog.near += (nNear - scene.fog.near)*k;
+  scene.fog.far  += (nFar  - scene.fog.far )*k;
+}
+
+/* ============================================================
+   LIVE FEED — the forming candle streams at NOW (the instrument breathes)
+   ============================================================ */
+const POLL_MS = 4000;
+let liveMode=false, liveTimer=null, liveReal=false, liveRows=null, srcLabel='';
+const liveBtn = document.getElementById('live');
+const srcDot = document.getElementById('srcdot');
+const srcTxt = document.getElementById('srctxt');
+
+function simTick(){
+  // mutate the forming (last) candle as a live proxy when no real feed
+  const rows = liveRows.map(r=>({...r}));
+  const last = rows[rows.length-1];
+  const v = 0.012;
+  const nc = Math.max(8000, last.close*(1+(Math.random()*2-1)*v));
+  last.close = nc;
+  last.high = Math.max(last.high, nc);
+  last.low  = Math.min(last.low, nc);
+  last.vol += last.vol*0.03*Math.random();
+  if(Math.random()<0.04){ // occasionally roll a new day
+    rows.push({ t:last.t+86400000, open:nc, high:nc, low:nc, close:nc, vol:last.vol*0.3 });
+    if(rows.length>DAYS+1) rows.shift();
+  }
+  liveRows = rows;
+  return rows;
+}
+async function pollOnce(){
+  let rows;
+  try{
+    rows = liveReal ? await fetchKlines() : simTick();
+    if(liveReal) liveRows = rows;
+  }catch(e){
+    liveReal=false; rows = simTick();   // graceful degrade to live proxy
+  }
+  buildScene(translate(rows));
+  // glide toward the live edge instead of snapping; a new day extrudes smoothly
+  if(cursor > lastIdx) cursor = lastIdx;
+  cursorTarget = lastIdx;
+  const px = rows[rows.length-1].close;
+  srcDot.style.background = liveReal ? '#4ade80' : '#ff9f43';
+  const tcol = nowTension>0.05 ? `<b style="color:#ffb454">⚡tension ${(nowTension*100|0)}%</b>` : `tension ${(nowTension*100|0)}%`;
+  srcTxt.innerHTML = `<b style="color:#7CFC9A">● LIVE</b> ${liveReal?srcLabel:'(proxy)'} · `+
+    `BTC $${fmt(px)} · ${tcol} · ${new Date().toLocaleTimeString()}`;
+}
+function setLive(on){
+  liveMode = on;
+  liveBtn.textContent = on ? '◉ LIVE ●' : '◉ LIVE';
+  liveBtn.style.background = on ? 'rgba(124,252,154,0.22)' : '';
+  liveBtn.style.borderColor = on ? 'rgba(124,252,154,0.6)' : '';
+  if(on){
+    playing=false; playBtn.textContent='▶ Play';
+    cursor=lastIdx; cursorTarget=lastIdx; snapVisuals=true; applyCursor();
+    pollOnce();
+    liveTimer = setInterval(pollOnce, POLL_MS);
+  }else{
+    if(liveTimer) clearInterval(liveTimer); liveTimer=null;
+    srcDot.style.background = liveReal ? '#4ade80' : '#ff9f43';
+    srcTxt.textContent = `${srcLabel} · ${N} ${BASES[baseTf].label} candles BTC/USD (replay)`;
+  }
+  _liveInferSig='';            // force a fresh read on the next infer pass
+  renderInfer();               // engage live auto-track (on) or revert to overview (off)
+}
+liveBtn.onclick = ()=> setLive(!liveMode);
+
+(async ()=>{
+  const { rows, simulated, source } = await loadData();
+  liveReal = !simulated && source.startsWith('Binance');  // only Binance gives a forming candle
+  srcLabel = source;
+  liveRows = rows.map(r=>({...r}));
+  buildScene(translate(rows));
+  updateTfUi();
+  document.getElementById('loader').style.display='none';
+  animate();
+  // make it alive immediately — the original vision: always running, always centered
+  setLive(true);
+})();
+</script>
+</body>
+</html>
