@@ -1,0 +1,23 @@
+# OS / filesystem cruft
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# Editor / IDE
+.vscode/
+*.swp
+*~
+
+# Logs / temp
+*.log
+*.tmp
+
+# Dependencies (none expected — instrument loads three.js from CDN)
+node_modules/
+
+# Genesis artifacts — the private foundation (ontology, genesis conversations, boot
+# code). Kept OUT of this public output repo. The boot code contains credentials and
+# must never be published.
+Cascade/
+NotebookLM/
