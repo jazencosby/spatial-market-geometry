@@ -600,12 +600,78 @@ the cross-section already enforces.
 
 ---
 
+## v0.9.6 — Multi-timeframe nested scales (the instrument breathes at many scales)
+**Status:** built, observed & SEALED · **File:** `tube_v0.9.html` · **Date:** 2026-06-22
+**Authorization:** Ground Zero authorized the timeframe fork; the five ontology
+decisions (D1–D5 below) were ruled by the structural intelligence, then Stages A, B
+and C were each built and approved by observation report before this seal.
+
+### Goal
+Manifest the Genesis ontology's **"nested vortices / nested orbits"**: genuine
+short-term oscillations (e.g. real 1H) breathing **inside** genuine long-term macro
+containers (e.g. real 1D), all bound to **one shared, real-time coordinate reality**
+— a single living object you zoom into, not a stack of separate charts.
+
+### The five canonical decisions (D1–D5)
+- **D1 — Simultaneous superposition (telos):** the end-state is multiple scales
+  breathing at once in ONE coordinate system. UI exposes one base + one HTF for
+  clutter control, but the architecture is built for N scales.
+- **D2 — Genuine higher-interval candles:** the HTF is REAL aggregated higher-interval
+  OHLCV (independent fetch), each scale with its OWN attractor / envelope / spiral —
+  never a longer SMA over base candles (that would be a mere indicator).
+- **D3 — Real-time anchor (Z):** depth = distance behind NOW in REAL TIME. 24h occupies
+  the same physical depth whether it holds one 1D candle or twenty-four 1H. Switching
+  base = zooming into the same physical shape.
+- **D4 — Fixed phase gain (honesty):** `PHASE_GAIN` stays fixed per-return across scales;
+  the helix coils loosely at finer scales rather than manufacturing motion.
+- **D5 — Global price scale (Y):** one persistent price→height mapping shared by all
+  scales (never re-fit to the window), so nested structures stay spatially comparable
+  and the gold spine keeps carrying the macro trend.
+
+### Stage A — Coordinate refactor (real-time Z, global Y) [D3, D5]
+- **Z is real time, not candle count.** `DZ` is now depth-*per-day*; each candle sits
+  at `((d.t - tRef)/MS_PER_DAY)*DZ`, newest at local z=0. `zArr` holds per-index world
+  depth; `applyCursor` and `viewMeta` interpolate/measure it. Base-switch is a true zoom.
+- **Y is one persistent global scale** (`gMinP/gMaxP`, expand-only) — no per-window
+  re-fit, which also removes vertical jitter on live rebuilds.
+
+### Stage B — Genuine nested container [D1, D2]
+- The longer-SMA HTF channel is **replaced** by an independently fetched higher-interval
+  candle series (`fetchKlinesFor` / `refreshHtf`), translated with the same pipeline so
+  it has its OWN attractor spine, envelope, AND spiral wake — placed in the SAME
+  real-time/global coordinates as the base (`hZ` uses the base's `tRef`).
+- `HTF ·` button cycles real intervals valid for the base (`HTF_FOR`): 1D→{1W,1M},
+  4H→{1D,1W}, 1H→{4H,1D,1W}. HTF bands fold into the global Y scale.
+- HTF refetches on load / base-change / HTF-change (not every live tick — it moves slowly).
+
+### Stage C — Real-time recalibration of the perceptual lenses [D3, D4]
+- **Field-tension window** `RW` is now `RW_DAYS = 3` converted to the base's candle
+  count — the Venturi glow reads the same 3-day compression dynamic at every scale
+  (no hyper-flicker at 1H). `RATE_SCALE = 0.16` semantics preserved as a real-time rate.
+- **Cross-section depth** `csDepth` (days) converts to `depthC` candles per base, so a
+  "120-day look-back" reaches the same calendar span at 1D or 1H (range, fade, marker).
+- **Depth-fog** needed no change: `nFar = nowDist + csDepth*DZ` became truthful in
+  Stage A (DZ per-day), already mirroring real-time depth.
+- `PHASE_GAIN` left fixed (D4).
+
+### Constraints honored (the Void Mandate)
+Forward of NOW remains the VOID — no extrapolation, no manufactured future. The HTF
+container's newest candle honestly sits slightly behind NOW (its open is hours/days
+back); the gap is unrendered potential, not something to fill.
+
+### To verify (v0.9.6)
+- `Base · 1D ↔ 1H` reads as zooming into one shape (same physical depth/scale).
+- `Base · 1H` + `HTF · 1D`: real 1H oscillation visibly nested inside the real 1D container.
+- Cross-section `Depth` = 120d reaches the same real span across bases; field-tension
+  glow reads a consistent 3-day rhythm; transitions stay fluid (no pops).
+
+---
+
 ## Backlog / candidate next iterations
 **Perceptual gap-close — COMPLETE & SEALED as of v0.9.5.** Remaining forks:
-- **Timeframe selector (NEXT — authorized):** pick HTF period (50/100/200) and an
-  intraday base (1h/4h). Goal: nest multiple scales in the SAME shared Emergence
-  Plane space — HTF = wider/slower macro container; LTF = finer/faster oscillations
-  within it. Touches data fetch + envelope construction.
+- **Timeframe selector — DONE & SEALED in v0.9.6.** Genuine multi-interval candles
+  nested in one shared real-time coordinate system (see v0.9.6 entry, D1–D5).
+  Future fork toward D1's full telos: render N>2 scales simultaneously.
 - **Persistence:** remember camera/HTF/cinema across reloads; auto-fullscreen.
 - **Phase-map improvements:** continuous line trail instead of scatter dots;
   show full orbit ring coloured by regime over entire history.
@@ -613,6 +679,16 @@ the cross-section already enforces.
   the current world-continuity approach ever shows seams).
 
 ---
+
+## Resolved ontology decisions (timeframe fork, 2026-06-21) — sealed in v0.9.6
+- **D1 Simultaneous superposition:** canonical end-state = many scales at once in one
+  coordinate system; UI shows one base + one HTF for now, architecture supports N.
+- **D2 Genuine higher-interval candles:** HTF = real aggregated OHLCV, own attractor/
+  envelope/spiral — not a longer SMA over base candles.
+- **D3 Real-time anchor:** depth = real time behind NOW; switching base = zoom.
+- **D4 Fixed phase gain:** keep gain fixed; let finer scales coil loosely (honesty).
+- **D5 Global price scale:** one persistent price→height map across scales; gold spine
+  keeps the macro trend; never re-fit to the window.
 
 ## Resolved ontology decisions (Ground Zero, 2026-06-09)
 - **Multi-timeframe: GO.** The single-timeframe instrument is tuned and stable; we

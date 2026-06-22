@@ -248,27 +248,52 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
    ============================================================ */
 const DAYS = 365;   // CoinGecko daily-fallback span
 // ---- timeframe selector (v0.9.6) ----
-// Base = the candle interval (finer/faster oscillation). HTF = the wider/slower
-// macro container (a longer SMA channel over the SAME base candles). Both nest in
-// the one shared Emergence Plane (NOW fixed at z=0).
+// Base = the finer/faster candle interval. HTF = a GENUINE higher-interval candle
+// series (its OWN attractor, envelope and spiral) fetched independently — the
+// wider/slower container the base nests inside. Both share the one Emergence Plane
+// (NOW fixed at z=0) and the same real-time depth + global price scale.
 const BASES = {
   '1d': { interval:'1d', limit:365, label:'1D', stepMs:86400000 },
   '4h': { interval:'4h', limit:540, label:'4H', stepMs:4*3600000 },
   '1h': { interval:'1h', limit:720, label:'1H', stepMs:3600000 },
 };
 let baseTf = '1d';                 // current base timeframe key
-const HTF_OPTIONS = [50,100,200];  // higher-timeframe channel period (in base candles)
-// reusable Binance klines fetch for the chosen base (LAST row = still-forming candle)
-async function fetchKlines(){
-  const b = BASES[baseTf];
-  const u = `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${b.interval}&limit=${b.limit}`;
+// every interval we may fetch (base OR higher-timeframe container)
+const TF = {
+  '1h':{interval:'1h',label:'1H',stepMs:3600000},
+  '4h':{interval:'4h',label:'4H',stepMs:4*3600000},
+  '1d':{interval:'1d',label:'1D',stepMs:86400000},
+  '1w':{interval:'1w',label:'1W',stepMs:7*86400000},
+  '1M':{interval:'1M',label:'1M',stepMs:30*86400000},
+};
+// valid higher-timeframe containers for each base (strictly slower than the base)
+const HTF_FOR = { '1d':['1w','1M'], '4h':['1d','1w'], '1h':['4h','1d','1w'] };
+let htfTf = HTF_FOR[baseTf][0];    // current higher-timeframe interval key
+// generic Binance klines fetch for ANY interval (LAST row = still-forming candle)
+async function fetchKlinesFor(interval, limit){
+  const u = `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=${limit}`;
   const r = await fetch(u);
   if(!r.ok) throw new Error('HTTP '+r.status);
   const k = await r.json();
   const rows = k.map(c => ({ t:c[0], open:+c[1], high:+c[2], low:+c[3],
     close:+c[4], vol:+c[5] }));
-  if(rows.length < 40) throw new Error('too few points');
+  if(rows.length < 25) throw new Error('too few points');
   return rows;
+}
+async function fetchKlines(){ const b=BASES[baseTf]; return fetchKlinesFor(b.interval, b.limit); }
+// HTF candle count: cover the base window plus enough history to form bands/context
+function htfLimitFor(){
+  const baseSpanMs = BASES[baseTf].limit * BASES[baseTf].stepMs;
+  const need = Math.ceil(baseSpanMs / TF[htfTf].stepMs) + PERIOD + 6;
+  return Math.min(1000, Math.max(PERIOD + 12, need));
+}
+// fetch + translate the GENUINE higher-interval container (null on failure)
+async function refreshHtf(){
+  try{
+    htfRows = await fetchKlinesFor(TF[htfTf].interval, htfLimitFor());
+    const t = translate(htfRows);
+    htfData = (t && t.length > 1) ? t : null;
+  }catch(e){ console.warn('HTF fetch failed:', e.message); htfRows=null; htfData=null; }
 }
 async function loadData(){
   const tf = BASES[baseTf].label;
@@ -454,11 +479,15 @@ rim.position.set(-40, 10, -40); scene.add(rim);
 const DZ = 0.9;          // depth units per day
 const Y_SPAN = 46;       // vertical units that price range maps to
 const PLANE_Z = 0;       // emergence plane (NOW) is fixed here
+const MS_PER_DAY = 86400000;   // v0.9.6: DZ is depth-per-DAY, so real time sets depth
 
 // Future-clipping plane: keep only world z <= 0 (history side of NOW)
 const clip = new THREE.Plane(new THREE.Vector3(0,0,-1), 0);
 
 let data, N, lastIdx, group, particle, halo, corona, spoke, scaleY, minP, maxP, nowRing, htfGroup, membraneDisc;
+let zArr=[];                       // v0.9.6: world depth (z) per index, anchored to real time
+let gMinP=Infinity, gMaxP=-Infinity;   // v0.9.6: persistent GLOBAL price scale (expand-only)
+let htfRows=null, htfData=null;        // v0.9.6/Stage B: genuine higher-interval container series
 let trailPosArr, trailLen=0;
 
 function buildScene(translated){
@@ -466,16 +495,25 @@ function buildScene(translated){
   N = data.length;
   lastIdx = N - 1;
 
-  // price normalization (include HTF envelope so the nested structure fits)
-  minP = Infinity; maxP = -Infinity;
-  for(const d of data){
-    minP=Math.min(minP,d.lower); maxP=Math.max(maxP,d.upper);
-    if(d.htf){ minP=Math.min(minP,d.htf.lower); maxP=Math.max(maxP,d.htf.upper); }
-  }
-  const pad=(maxP-minP)*0.05; minP-=pad; maxP+=pad;
+  // ---- GLOBAL price scale (v0.9.6 / D5): ONE persistent vertical mapping shared by
+  // every timeframe so nested scales stay spatially comparable on the shared
+  // Emergence Plane. It only ever EXPANDS to admit new extremes; it never re-fits to
+  // the visible window (which would decouple the scales and add vertical jitter).
+  let dMin=Infinity, dMax=-Infinity;
+  for(const d of data){ dMin=Math.min(dMin,d.lower); dMax=Math.max(dMax,d.upper); }
+  if(htfData) for(const d of htfData){ dMin=Math.min(dMin,d.lower); dMax=Math.max(dMax,d.upper); }
+  const pad=(dMax-dMin)*0.05; dMin-=pad; dMax+=pad;
+  gMinP=Math.min(gMinP,dMin); gMaxP=Math.max(gMaxP,dMax);
+  minP=gMinP; maxP=gMaxP;
   scaleY = Y_SPAN/(maxP-minP);
   const Y = p => (p - (minP+maxP)/2) * scaleY;     // centered vertical map
-  const Zlocal = i => (i - lastIdx) * DZ;          // last point at local z=0
+  // ---- REAL-TIME depth (v0.9.6 / D3): z = distance behind NOW in real time, so any
+  // span of history occupies the SAME physical depth at every base interval (24h is
+  // 24h whether it holds one 1D candle or twenty-four 1H candles). Newest candle sits
+  // at local z=0; the past recedes by its true elapsed time. Switching base = ZOOM.
+  const tRef = data[lastIdx].t;
+  zArr = data.map(d => ((d.t - tRef)/MS_PER_DAY) * DZ);
+  const Zlocal = i => zArr[i];                     // last point at local z=0
 
   // dispose previous structure (live rebuilds) so nothing duplicates/leaks
   if(group){ scene.remove(group); disposeGroup(group); }
@@ -519,8 +557,11 @@ function buildScene(translated){
   // Descriptive only: glow encodes how fast the band is constricting/expanding
   // (rate of change of radius) modulated by how hard the orb presses the wall.
   // Hot amber = rapid compression (state space collapsing); cool cyan = release.
-  const RW = 3;                       // window (days) for rate-of-change
-  const RATE_SCALE = 0.16;            // ~16% width change over RW days = full glow
+  // v0.9.6 / Stage C: the rate-of-change window is REAL TIME (days), converted to the
+  // candle count of the current base so field tension reads identically at every scale.
+  const RW_DAYS = 3;                  // real-time window (days) for rate-of-change
+  const RW = Math.max(1, Math.round(RW_DAYS * (MS_PER_DAY/BASES[baseTf].stepMs)));
+  const RATE_SCALE = 0.16;            // ~16% width change over RW_DAYS = full glow
   tensionArr = new Array(N).fill(0);
   const tColors = new Array(N);       // THREE.Color per point for the shell
   const hot = new THREE.Color(1.0,0.42,0.12), cool = new THREE.Color(0.25,0.7,1.0);
@@ -564,34 +605,49 @@ function buildScene(translated){
   regLum(spineMat, 'emissive');
   group.add(new THREE.Mesh(spineTube, spineMat));
 
-  // ---- HIGHER-TIMEFRAME nested structure (SMA-50 ±2σ) ----
+  // ---- GENUINE HIGHER-TIMEFRAME CONTAINER (v0.9.6 / Stage B / D1+D2) ----
+  // A real higher-interval candle series with its OWN attractor, envelope and spiral,
+  // placed in the SAME shared coordinates (real-time depth, global price) so the fine
+  // base helix is seen oscillating INSIDE the slow macro container.
   htfGroup = new THREE.Group(); group.add(htfGroup);
-  const firstH = data.findIndex(d => d.htf);
-  if(firstH >= 0){
-    const hPts=[], hRad=[];
-    for(let i=firstH;i<N;i++){
-      hPts.push(new THREE.Vector3(0, Y(data[i].htf.sma), Zlocal(i)));
-      hRad.push(Math.max(0.4, (data[i].htf.width*scaleY)/2));
-    }
-    // outer ghostly envelope (the larger structure the daily tube rests inside)
-    const htfTube = buildVariableTube(hPts, hRad, 26);
+  if(htfData && htfData.length > 1){
+    const hd = htfData;
+    const hZ = d => ((d.t - tRef)/MS_PER_DAY) * DZ;          // same real-time anchor as base
+    const hSpine  = hd.map(d => new THREE.Vector3(0, Y(d.sma), hZ(d)));
+    const hRad    = hd.map(d => Math.max(0.5, (d.width*scaleY)/2));
+    const hFrames = computeFrames(hSpine);
+    // ghostly envelope — the larger structure the base tube rests inside
+    const htfTube = buildVariableTube(hSpine, hRad, 26);
     const htfTubeMat = new THREE.MeshPhongMaterial({
       color:0x9b7fe0, emissive:0x241a3a, shininess:20,
-      transparent:true, opacity:0.07, side:THREE.DoubleSide,
+      transparent:true, opacity:0.06, side:THREE.DoubleSide,
       depthWrite:false, clippingPlanes:[clip] });
     regLum(htfTubeMat, 'emissive');
     htfGroup.add(new THREE.Mesh(htfTube, htfTubeMat));
     const htfWireMat = new THREE.MeshBasicMaterial({ color:0xb39ddb, wireframe:true,
-      transparent:true, opacity:0.06, clippingPlanes:[clip] });
+      transparent:true, opacity:0.05, clippingPlanes:[clip] });
     regLum(htfWireMat, 'color');
-    htfGroup.add(new THREE.Mesh(buildVariableTube(hPts, hRad, 26), htfWireMat));
-    // dim higher-timeframe attractor spine
+    htfGroup.add(new THREE.Mesh(buildVariableTube(hSpine, hRad, 26), htfWireMat));
+    // dim macro attractor spine (the container's own SMA path)
     const htfSpineMat = new THREE.MeshStandardMaterial({ color:0xc9a227, emissive:0x3a2c00,
-      emissiveIntensity:0.4, roughness:0.5, transparent:true, opacity:0.7,
+      emissiveIntensity:0.45, roughness:0.5, transparent:true, opacity:0.7,
       clippingPlanes:[clip] });
     regLum(htfSpineMat, 'emissive');
     htfGroup.add(new THREE.Mesh(
-      buildVariableTube(hPts, hPts.map(()=>0.22), 8), htfSpineMat));
+      buildVariableTube(hSpine, hSpine.map(()=>0.26), 8), htfSpineMat));
+    // the container's OWN spiral wake — its slow rotational phase (own oscillation)
+    const hWakePts=[];
+    for(let i=0;i<hd.length;i++){
+      const r=Math.abs(hd[i].dev)*scaleY, th=hd[i].phase, c=hSpine[i], f=hFrames[i];
+      hWakePts.push(new THREE.Vector3(
+        c.x+(Math.cos(th)*f.n.x+Math.sin(th)*f.b.x)*r,
+        c.y+(Math.cos(th)*f.n.y+Math.sin(th)*f.b.y)*r,
+        c.z+(Math.cos(th)*f.n.z+Math.sin(th)*f.b.z)*r));
+    }
+    const hWakeMat = new THREE.LineBasicMaterial({ color:0xc9b3f0,
+      transparent:true, opacity:0.5, clippingPlanes:[clip] });
+    regLum(hWakeMat, 'color');
+    htfGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(hWakePts), hWakeMat));
   }
 
   // ---- normalize mass (volume) and energy (|acceleration|) ----
@@ -688,8 +744,8 @@ function buildScene(translated){
   if(htfGroup && _htfVisible!==null) htfGroup.visible = _htfVisible;
 
   // framing metadata kept current for camera-mode presets
-  viewMeta.midZ = -DZ*N*0.42;
-  viewMeta.lenZ = DZ*N;
+  viewMeta.lenZ = Math.max(1e-6, Math.abs(zArr[0]));   // real-time span (oldest..NOW)
+  viewMeta.midZ = zArr[0]*0.42;
 
   // initial framing once (don't yank the camera on live updates)
   if(!_framed){
@@ -931,8 +987,10 @@ function updatePlayback(dt){
 }
 function applyCursor(){
   const ci = Math.max(0, Math.min(lastIdx, cursor));
-  // scroll group so current point sits at world z=0 (emergence plane)
-  const localZcur = (ci - lastIdx) * DZ;
+  // scroll group so current point sits at world z=0 (emergence plane) — interpolate
+  // the real-time depth array so playback glides smoothly between candles (v0.9.6)
+  const _zi0=Math.floor(ci), _zi1=Math.min(lastIdx,_zi0+1), _zf=ci-_zi0;
+  const localZcur = zArr[_zi0] + (zArr[_zi1]-zArr[_zi0])*_zf;
   group.position.z = -localZcur;       // brings current point to z=0
 
   // interpolate TARGET particle position along the cylindrical wake (-> world)
@@ -1087,17 +1145,20 @@ const htfLegend = document.getElementById('htfLegend');
 let tfBusy = false;                       // guard against overlapping reloads
 function updateTfUi(){
   baseTfBtn.textContent = 'Base · ' + BASES[baseTf].label;
-  htfPBtn.textContent   = 'HTF · ' + HTF_PERIOD;
+  htfPBtn.textContent   = 'HTF · ' + TF[htfTf].label;
   if(htfLegend) htfLegend.textContent =
-    `Higher-timeframe envelope — SMA-${HTF_PERIOD} ±2σ (nested, ${BASES[baseTf].label})`;
+    `Higher-timeframe container — real ${TF[htfTf].label} candles (own attractor · envelope · spiral), base ${BASES[baseTf].label}`;
 }
-// re-translate the current rows with the present HTF_PERIOD and rebuild (no re-fetch)
-function applyHtfPeriod(){
-  if(!liveRows) return;
+// re-fetch ONLY the higher-timeframe container (base unchanged), then rebuild
+async function reloadHtf(){
+  if(tfBusy || !liveRows) return; tfBusy=true;
+  htfPBtn.textContent='HTF · …';
+  await refreshHtf();
   buildScene(translate(liveRows));
   if(!liveMode){ cursor=Math.min(cursor,lastIdx); cursorTarget=cursor; snapVisuals=true; applyCursor(); }
   updateTfUi();
   if(selectedT!=null) renderInfer();
+  tfBusy=false;
 }
 // re-fetch for a new base interval, then rebuild from scratch
 async function reloadBase(){
@@ -1114,6 +1175,7 @@ async function reloadBase(){
     srcLabel = source;
     liveRows = rows.map(r=>({...r}));
     _framed = false;                       // re-frame: candle count/scale changed materially
+    await refreshHtf();                    // genuine higher-interval container for this base
     buildScene(translate(rows));
     cursor=cursorTarget=lastIdx; snapVisuals=true; applyCursor();
     _liveInferSig='';
@@ -1127,11 +1189,13 @@ async function reloadBase(){
 baseTfBtn.onclick = ()=>{
   if(tfBusy) return;
   const keys=Object.keys(BASES); baseTf = keys[(keys.indexOf(baseTf)+1)%keys.length];
+  htfTf = HTF_FOR[baseTf][0];             // default container for the new base
   reloadBase();
 };
 htfPBtn.onclick = ()=>{
-  HTF_PERIOD = HTF_OPTIONS[(HTF_OPTIONS.indexOf(HTF_PERIOD)+1)%HTF_OPTIONS.length];
-  applyHtfPeriod();
+  if(tfBusy) return;
+  const opts=HTF_FOR[baseTf]; htfTf = opts[(opts.indexOf(htfTf)+1)%opts.length];
+  reloadHtf();
 };
 
 // chrome-less desktop mode + fullscreen
@@ -1234,15 +1298,18 @@ function drawPhaseMap(){
   };
   // forward past the knife-edge of NOW is the VOID — never extrapolated/faked
   const fullVoid = (csDir>0) && (vantage>=lastIdx);
+  // v0.9.6 / Stage C: csDepth is REAL TIME (days) — convert to candle count at this base
+  // so "look back 120 days" reaches the same real history whether candles are 1D or 1H.
+  const depthC = Math.max(1, Math.round(csDepth * (MS_PER_DAY/BASES[baseTf].stepMs)));
 
-  // visible scatter: points within [0..csDepth] depth from the vantage along csDir
+  // visible scatter: points within [0..csDepth] real-time depth from the vantage along csDir
   if(!fullVoid){
-    const lo = csDir>0 ? vantage : Math.max(0, vantage-csDepth);
-    const hi = csDir>0 ? Math.min(lastIdx, vantage+csDepth) : vantage;
+    const lo = csDir>0 ? vantage : Math.max(0, vantage-depthC);
+    const hi = csDir>0 ? Math.min(lastIdx, vantage+depthC) : vantage;
     for(let i=lo;i<=hi;i++){
       const d=data[i]; if(!d) continue;
       const depth=Math.abs(i-vantage);
-      const age=Math.min(1, depth/csDepth);                 // fade = depth from vantage
+      const age=Math.min(1, depth/depthC);                  // fade = real-time depth from vantage
       const [x,y]=polar(d);
       const col=regimeColor(d);
       pctx.fillStyle=`rgba(${(col.r*255)|0},${(col.g*255)|0},${(col.b*255)|0},${(1-age*0.82).toFixed(2)})`;
@@ -1250,7 +1317,7 @@ function drawPhaseMap(){
       _pmPts.push({ i, x, y });
     }
     // looking forward and the view reaches NOW: mark reality's edge, void beyond
-    if(csDir>0 && lastIdx>vantage && lastIdx<=vantage+csDepth){
+    if(csDir>0 && lastIdx>vantage && lastIdx<=vantage+depthC){
       const [x,y]=polar(data[lastIdx]);
       pctx.strokeStyle='rgba(234,246,255,0.5)'; pctx.lineWidth=1; pctx.setLineDash([3,3]);
       pctx.beginPath(); pctx.arc(x,y,4.5,0,Math.PI*2); pctx.stroke(); pctx.setLineDash([]);
@@ -1274,11 +1341,11 @@ function drawPhaseMap(){
   // "we are here": the selection (or the vantage), faded by its depth from the vantage
   const whereIdx = sIdx>=0 ? sIdx : vantage;
   const wDepth = csDir*(whereIdx - vantage);                // signed depth along look dir
-  const inField = whereIdx>=0 && whereIdx<=lastIdx && wDepth>=0 && wDepth<=csDepth;
+  const inField = whereIdx>=0 && whereIdx<=lastIdx && wDepth>=0 && wDepth<=depthC;
   if(inField){
     const [x,y]=polar(data[whereIdx]);
     const picked = sIdx>=0;
-    const fade = 0.45 + 0.55*(1-Math.min(1, Math.abs(wDepth)/csDepth));   // fainter when deep
+    const fade = 0.45 + 0.55*(1-Math.min(1, Math.abs(wDepth)/depthC));   // fainter when deep
     pctx.globalAlpha = fade;
     pctx.strokeStyle = picked ? '#9fe0ff' : '#eaf6ff'; pctx.lineWidth=2;
     pctx.beginPath(); pctx.arc(x,y, picked?6.5:5, 0,Math.PI*2); pctx.stroke();
@@ -1623,7 +1690,7 @@ function simTick(){
   last.low  = Math.min(last.low, nc);
   last.vol += last.vol*0.03*Math.random();
   if(Math.random()<0.04){ // occasionally roll a new day
-    rows.push({ t:last.t+86400000, open:nc, high:nc, low:nc, close:nc, vol:last.vol*0.3 });
+    rows.push({ t:last.t+BASES[baseTf].stepMs, open:nc, high:nc, low:nc, close:nc, vol:last.vol*0.3 });
     if(rows.length>DAYS+1) rows.shift();
   }
   liveRows = rows;
@@ -1672,6 +1739,7 @@ liveBtn.onclick = ()=> setLive(!liveMode);
   liveReal = !simulated && source.startsWith('Binance');  // only Binance gives a forming candle
   srcLabel = source;
   liveRows = rows.map(r=>({...r}));
+  await refreshHtf();
   buildScene(translate(rows));
   updateTfUi();
   document.getElementById('loader').style.display='none';
