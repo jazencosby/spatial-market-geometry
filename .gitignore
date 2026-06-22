@@ -21,3 +21,11 @@ node_modules/
 # must never be published.
 Cascade/
 NotebookLM/
+
+# Structured genesis field (local reorg). The same private foundation, organized for
+# local field coherence. These stay OUT of the public repo — only README.md, INDEX.md,
+# LICENSE, and development/ are published. bootcode/ contains credentials.
+ontology/
+conversations/
+imagery/
+bootcode/

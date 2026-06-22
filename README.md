@@ -82,7 +82,10 @@ Each version is preserved as its own file — a fossil layer of the emergence pr
 
 `tube_v0.9.html` is the **living file** — its v0.9.x line (interactive linking →
 cross-section/void → live auto-track → front-view depth cue → timeframe selector)
-is detailed in [`DEVLOG.md`](./DEVLOG.md).
+is detailed in [`development/DEVLOG.md`](./development/DEVLOG.md).
+
+All versioned files and the development log live under [`development/`](./development/).
+See [`INDEX.md`](./INDEX.md) for the full field map.
 
 ---
 
@@ -97,7 +100,7 @@ Chrome).
   ```
   python -m http.server 8123
   ```
-  then visit `http://localhost:8123/tube_v0.9.html`.
+  then visit `http://localhost:8123/development/tube_v0.9.html`.
 - **Live:** _(GitHub Pages URL added on first deploy)_
 
 If the live data feed is unreachable, the instrument falls back to clearly-labeled
@@ -107,14 +110,18 @@ simulated data so proof-of-life never breaks.
 
 ## Repository map
 
-- `tube_v0.1.html` … `tube_v0.9.html` — the preserved lineage of the instrument,
-  one self-contained file per generation.
-- `DEVLOG.md` — the full development log; every version and refinement, with intent,
-  honest simplifications, and what to verify.
+- [`INDEX.md`](./INDEX.md) — the master map of the field (read this to navigate).
+- `development/` — the emerged instrument:
+  - `tube_v0.1.html` … `tube_v0.9.html` — the preserved lineage, one self-contained
+    file per generation (`tube_v0.9.html` is the living file).
+  - `DEVLOG.md` — the full development log; every version and refinement, with intent,
+    honest simplifications, and what to verify.
 - `LICENSE` — Creative Commons Attribution-NonCommercial 4.0 International.
 
-*The genesis artifacts (ontology, genesis conversations, boot code) are the private
-foundation of this work and are intentionally kept out of this public output repo.*
+*The genesis artifacts (ontology, genesis conversations, imagery, boot code) are the
+private foundation of this work and are intentionally kept out of this public output
+repo. Locally they are organized under `ontology/`, `conversations/`, `imagery/`, and
+`bootcode/`; only `README.md`, `INDEX.md`, `LICENSE`, and `development/` are published.*
 
 ---
 
